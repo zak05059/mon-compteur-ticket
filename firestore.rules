@@ -78,6 +78,14 @@ service cloud.firestore {
         && request.resource.data.get('suivi', {}).diff(resource.data.get('suivi', {})).affectedKeys().hasOnly([request.auth.uid]));
     }
 
+    // Défis d'équipe lancés par un chef.
+    match /defis/{id} {
+      allow read: if isMember();
+      allow create, update: if isChef() && request.resource.data.cible is number
+        && request.resource.data.cible >= 1 && request.resource.data.cible <= 100000;
+      allow delete: if isChef();
+    }
+
     // Appréciations mensuelles : note de 0 à 10 ou vide.
     match /notes/{id} {
       allow read: if isMember();

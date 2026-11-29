@@ -6,7 +6,7 @@ const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 export const configured = !!firebaseConfig && !!firebaseConfig.apiKey && !String(firebaseConfig.apiKey).startsWith("VOTRE");
 
 const clean = o => JSON.parse(JSON.stringify(o));
-const COLLS = ["tickets", "zones", "subzones", "reports", "consignes", "notes"];
+const COLLS = ["tickets", "zones", "subzones", "reports", "consignes", "notes", "defis"];
 
 const AUTH_ERRORS = {
   "auth/invalid-email": "Adresse e-mail invalide.",
@@ -112,7 +112,7 @@ async function firebaseStore(){
 function localStore(){
   const KEY = "mct:local:v1";
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } };
-  let st = Object.assign({tickets: [], zones: [], subzones: [], reports: [], consignes: [], notes: [], invitations: [], settings: null}, load());
+  let st = Object.assign({tickets: [], zones: [], subzones: [], reports: [], consignes: [], notes: [], defis: [], invitations: [], settings: null}, load());
   let onData = null;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
   const emit = c => { if (onData) onData(c, c === "settings" ? st.settings : st[c].slice()); };

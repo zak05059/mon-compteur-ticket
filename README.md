@@ -1,4 +1,4 @@
-# Compteur Ticket · KBOWD Group (version 5.0)
+# Compteur Ticket · KBOWD Group (version 5.2)
 
 Application mobile (PWA) de suivi des installations FTTH. Elle s'installe sur le téléphone, fonctionne sans réseau et partage les données de l'équipe grâce à Firebase.
 
@@ -15,6 +15,8 @@ Application mobile (PWA) de suivi des installations FTTH. Elle s'installe sur le
 - **Chronomètre en direct** (Accueil) : « Démarrer » au début de l'intervention, « Terminer le ticket » ouvre le formulaire avec les heures déjà remplies. Le chrono survit à la fermeture de l'application ; il est propre à chaque téléphone. Dans le formulaire, « Maintenant » remplit l'heure actuelle.
 - **Calendrier du mois** (Analyse > Calendrier) : chaque jour est coloré selon le résultat (vert = objectif atteint, orange = en dessous, rouge = aucune, bleu = en cours). Toucher un jour ouvre ses tickets.
 - **Badges et séries** (Équipe > Badges) : série de jours à l'objectif, meilleure série, dix badges à débloquer. Une notification s'affiche à chaque nouveau badge. Un chip « Série de N jours » apparaît sur l'accueil.
+- **Défis** (Équipe > Défis) : trois défis du jour et trois de la semaine, calculés automatiquement à partir de vos tickets, avec une notification quand un défi est relevé. Un chef ou un administrateur peut aussi lancer un **défi d'équipe** (objectif commun, période, classement des contributions). Ce dernier demande de republier `firestore.rules`.
+- **Badges de félicitation** : chaque défi relevé, chaque badge gagné et chaque défi d'équipe réussi déclenche un écran de félicitations avec confettis. Dix-huit badges au total, dont huit liés aux défis (premier défi, 10 et 25 défis, journée parfaite, semaine d'or, esprit d'équipe, meilleur contributeur…). Ils se calculent à partir des tickets.
 - Menu flottant, transitions entre rubriques, titres en Fraunces (serif).
 
 ## Accès par e-mail (administrateur)

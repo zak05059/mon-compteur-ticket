@@ -1,7 +1,7 @@
 // Mon Compteur de Ticket — interface.
 import {
   DIFFS, MAIN_DIFFS, DIFF_L, STATUTS, ROLES, EXC_TYPES, JOURS, TIER, DAY_STATE, PERIODS,
-  DB, VIEW, data, slug, today, pad, ymd, dow, parseYmd, fmtD, fmtDShort, fmtDur, fmtHeure, parseHMS, secToHMS, esc, pct, nkey, uid,
+  DB, VIEW, data, slug, today, pad, ymd, daysBetween, dow, parseYmd, fmtD, fmtDShort, fmtDur, fmtHeure, parseHMS, secToHMS, esc, pct, nkey, uid,
   settings, zones, zoneByCode, subzonesOf, szLabel, dayInfo, wmStart, wmEnd, weekStart, addDays, periodRange, periodLabel,
   targetFor, dur, tierOf, invalidate, countedOk, stats, byDay, zoneStats, subzoneStats, alerts, makeDemo,
 } from "./data.js";
@@ -10,7 +10,7 @@ import { makePdf, deliverFile } from "./pdf.js";
 
 const $ = s => document.querySelector(s);
 const clean = o => JSON.parse(JSON.stringify(o));
-DB.consignes = DB.consignes || []; DB.notes = DB.notes || []; DB.invitations = DB.invitations || [];
+DB.defis = DB.defis || []; DB.consignes = DB.consignes || []; DB.notes = DB.notes || []; DB.invitations = DB.invitations || [];
 
 /* ================= État ================= */
 const S = {store: null, mode: "", user: null, profile: null, sync: {pending: false, cache: false}, online: navigator.onLine, subscribed: false, installEvt: null};
@@ -194,7 +194,7 @@ function render(){
   v.innerHTML = fn();
   if (UI.enter){ UI.enter = false; runCounts(v); }
   if (UI.sheet && UI.sheet.refresh) renderSheet();
-  checkBadges();
+  checkBadges(); checkDefis();
 }
 // Les chiffres montent de 0 à leur valeur à l'ouverture d'un écran (jamais à chaque mise à jour des données).
 function runCounts(root){
@@ -282,6 +282,7 @@ function viewHome(){
       <div class="btn-row two"><button class="btn btn-primary" type="button" data-act="new-ticket">Nouveau ticket</button><button class="btn btn-violet" type="button" data-tab="dash">Analyse</button></div>
     </section>
     ${chronoCard()}
+    ${defiStrip()}
     ${pend.length ? `<button class="notice" type="button" data-act="consignes" style="text-align:left;width:100%;color:inherit;min-height:60px"><span class="led warn"></span><span class="main"><b>${pend.length} consigne${pend.length > 1 ? "s" : ""} à traiter</b><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pend[0].titre)}${pend.length > 1 ? " · et " + (pend.length - 1) + " autre" + (pend.length > 2 ? "s" : "") : ""}</span></span><span aria-hidden="true">›</span></button>` : ""}
     <section class="card">
       <div class="card-head"><h2>Aujourd'hui</h2><span class="small muted">${esc(JOURS[dow(t)][0].toUpperCase() + JOURS[dow(t)].slice(1))} ${fmtDShort(t)}</span></div>
@@ -479,7 +480,7 @@ function viewMenu(){
     <section class="card t-aqua"><div class="card-head"><h2>Données</h2></div>
       <p class="small muted" style="margin:0 0 12px">${S.mode === "firebase" ? "Les tickets sont enregistrés dans Firebase et partagés avec l'équipe. Sans réseau, la saisie est gardée sur le téléphone puis envoyée au retour de la connexion." : "Firebase n'est pas configuré : les tickets restent sur ce téléphone. Suivez le guide README pour activer le partage."}</p>
       <div class="btn-row">${VIEW.demo ? `<button class="btn btn-ghost" type="button" data-act="demo-off">Quitter le mode exemple</button>` : `<button class="btn btn-ghost" type="button" data-act="demo-on">Voir avec des exemples</button>`}</div></section>
-    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 5.0</p>
+    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 5.2</p>
   </div>`;
 }
 
@@ -506,7 +507,7 @@ function chronoCard(){
 /* ================= Badges et séries ================= */
 const _bm = new Map();
 function badgeInfo(tech){
-  const all = data(), key = all.length + "|" + all.reduce((m, t) => Math.max(m, t.updatedAt || 0), 0) + "|" + tech + "|" + today() + "|" + (VIEW.demo ? "d" : "r");
+  const all = data(), key = all.length + "|" + all.reduce((m, t) => Math.max(m, t.updatedAt || 0), 0) + "|" + tech + "|" + today() + "|" + (VIEW.demo ? "d" : "r") + "|" + (DB.defis || []).length;
   if (_bm.has(key)) return _bm.get(key);
   const mine = all.filter(t => !tech || t.techId === tech);
   const first = mine.reduce((m, t) => (!m || t.date < m) ? t.date : m, "");
@@ -518,33 +519,78 @@ function badgeInfo(tech){
   const bestDay = rows.reduce((m, r) => Math.max(m, r.ok), 0);
   let months = 0;
   if (first){ for (let a = wmStart(first); a < wmStart(today()); a = addDays(wmEnd(a), 1)){ const s2 = stats({a, b: wmEnd(a), zone: "", tech}); if (s2.obj && s2.ok.length >= s2.obj) months++; } }
+  // Défis relevés dans le passé : recalculés à partir des tickets, rien n'est stocké.
+  let defiDone = 0, perfectDays = 0, perfectWeeks = 0;
+  rows.forEach(r => {
+    if (!r.obj || r.state === "run") return;
+    const s1 = stats({a: r.d, b: r.d, zone: "", tech});
+    const n3 = (r.state === "ok" ? 1 : 0) + (s1.tiers.excellent >= 1 ? 1 : 0) + (s1.ok.length >= 1 && !s1.ko.length ? 1 : 0);
+    defiDone += n3; if (n3 === 3) perfectDays++;
+  });
+  if (first){ for (let w = weekStart(first); w <= weekStart(today()); w = addDays(w, 7)){
+    const we = addDays(w, 5), sw = stats({a: w, b: we, zone: "", tech}), wobj = [0, 1, 2, 3, 4, 5].reduce((s, i) => s + dayInfo(addDays(w, i)).obj, 0);
+    if (!wobj) continue;
+    const wd = byDay({a: w, b: we, zone: "", tech}).filter(r => r.obj && r.state === "ok").length;
+    const n3 = (sw.ok.length >= wobj ? 1 : 0) + (sw.tiers.excellent >= 3 ? 1 : 0) + (wd >= 4 ? 1 : 0);
+    defiDone += n3; if (n3 === 3) perfectWeeks++;
+  } }
+  let teamDone = 0, teamTop = 0;
+  if (!VIEW.demo && tech) defisAll().forEach(d => { const b = defiBoard(d); const me = b.rows.find(r => r.id === tech);
+    if (b.total >= d.cible && me && me.v > 0){ teamDone++; if (b.rows[0].id === tech) teamTop++; } });
   const n = st.ok.length, ex = st.tiers.excellent;
   const def = [
     ["first", "Première installation", "Réussir votre première installation", n, 1, "1"],
     ["ten", "Dix installations", "10 installations réussies", n, 10, "10"],
     ["fifty", "Cinquante installations", "50 installations réussies", n, 50, "50"],
     ["hundred", "Centurion", "100 installations réussies", n, 100, "100"],
-    ["s3", "Trois jours de suite", "Objectif atteint 3 jours travaillés de suite", best, 3, "3j"],
-    ["s7", "Semaine parfaite", "Objectif atteint 7 jours travaillés de suite", best, 7, "7j"],
-    ["s14", "Deux semaines de rigueur", "Objectif atteint 14 jours travaillés de suite", best, 14, "14j"],
+    ["s3", "Trois jours de suite", "Objectif atteint 3 jours travaillés de suite", best, 3, "3j", "serie"],
+    ["s7", "Semaine parfaite", "Objectif atteint 7 jours travaillés de suite", best, 7, "7j", "serie"],
+    ["s14", "Deux semaines de rigueur", "Objectif atteint 14 jours travaillés de suite", best, 14, "14j", "serie"],
     ["day5", "Grosse journée", "5 installations en un seul jour", bestDay, 5, "5"],
     ["exc", "Maître du temps", "10 installations en temps « excellent »", ex, 10, "★"],
-    ["month", "Mois complet", "Objectif d'un mois de travail atteint", months, 1, "M"],
-  ].map(([id, t, d, c, m, g]) => ({id, t, d, cur: Math.min(c, m), max: m, done: c >= m, g}));
+    ["month", "Mois complet", "Objectif d'un mois de travail atteint", months, 1, "M", "serie"],
+    ["dfirst", "Premier défi", "Relever un premier défi", defiDone, 1, "✓", "defi"],
+    ["d10", "Dix défis relevés", "10 défis du jour ou de la semaine relevés", defiDone, 10, "10", "defi"],
+    ["d25", "Vingt-cinq défis", "25 défis du jour ou de la semaine relevés", defiDone, 25, "25", "defi"],
+    ["pday", "Journée parfaite", "Les trois défis d'un jour relevés", perfectDays, 1, "J", "defi"],
+    ["pday5", "Cinq journées parfaites", "5 journées avec les trois défis relevés", perfectDays, 5, "5J", "defi"],
+    ["pweek", "Semaine d'or", "Les trois défis d'une semaine relevés", perfectWeeks, 1, "S", "defi"],
+    ["team", "Esprit d'équipe", "Contribuer à un défi d'équipe relevé", teamDone, 1, "É", "defi"],
+    ["teamtop", "Meilleur contributeur", "Premier du classement d'un défi d'équipe relevé", teamTop, 1, "1er", "defi"],
+  ].map(([id, t, d, c, m, g, cat]) => ({id, t, d, cur: Math.min(c, m), max: m, done: c >= m, g, cat: cat || "inst"}));
   const out = {streak: cur, best, total: n, badges: def};
   if (_bm.size > 20) _bm.clear();
   _bm.set(key, out); return out;
+}
+function checkDefis(){
+  if (VIEW.demo || !S.user || !data().length) return;
+  const m = myDefis(), k = "mct:defis:" + myId(), day = today();
+  let st = {}; try { st = JSON.parse(localStorage.getItem(k) || "{}"); } catch (e) {}
+  if (st.w !== m.wk){ st = {w: m.wk, d: day, seen: []}; } else if (st.d !== day){ st.d = day; st.seen = st.seen.filter(x => x.startsWith("w-")); }
+  if (!st.t) st.t = null;
+  const fresh = [...m.day, ...m.week].filter(x => x.cur >= x.max && !st.seen.includes(x.id));
+  fresh.forEach(x => { st.seen.push(x.id); celebrate({kicker: x.id.startsWith("w-") ? "Défi de la semaine relevé" : "Défi du jour relevé", title: x.t, sub: "Bravo, continuez sur cette lancée.", glyph: "✓", link: "defis"}); });
+  // défis d'équipe : première visite = on mémorise sans fêter l'existant
+  const doneT = defisAll().filter(d => defiBoard(d).total >= d.cible).map(d => d.id);
+  if (st.t === null){ st.t = doneT; }
+  else doneT.filter(id => !st.t.includes(id)).forEach(id => { const d = defisAll().find(x => x.id === id), b = defiBoard(d); st.t.push(id);
+    celebrate({kicker: "Défi d'équipe relevé", title: d.titre, sub: `L'équipe a atteint ${b.total} sur ${d.cible}. Merci à tous.`, glyph: "É", link: "defis"}); });
+  try { localStorage.setItem(k, JSON.stringify(st)); } catch (e) {}
 }
 function checkBadges(){
   if (VIEW.demo || !S.user || !data().length) return;
   const info = badgeInfo(myId()), k = "mct:badges:" + myId(), done = info.badges.filter(b => b.done);
   let seen = null; try { seen = JSON.parse(localStorage.getItem(k) || "null"); } catch (e) {}
   const ids = done.map(b => b.id);
-  if (!seen){ try { localStorage.setItem(k, JSON.stringify(ids)); } catch (e) {} return; }
+  if (!seen){
+    // Nouvel utilisateur : on fête ses premiers badges. Compte déjà bien rempli (autre téléphone) : on mémorise sans fêter.
+    if (done.length > 1){ try { localStorage.setItem(k, JSON.stringify(ids)); } catch (e) {} return; }
+    seen = [];
+  }
   const fresh = done.filter(b => !seen.includes(b.id));
   if (!fresh.length) return;
   try { localStorage.setItem(k, JSON.stringify([...new Set([...seen, ...ids])])); } catch (e) {}
-  if (fresh.length <= 2) toast(`Nouveau badge : ${fresh.map(b => b.t).join(", ")}`);
+  if (fresh.length <= 3) fresh.forEach(b => celebrate({kicker: "Nouveau badge", title: b.t, sub: b.d, glyph: b.g, link: "badges"}));
 }
 const FLAME = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.2 1.4.8 2.2 1.6 2.6C10.2 8.6 10.6 5.8 12 3z"/></svg>`;
 function streakChip(){
@@ -556,9 +602,9 @@ function badgesBody(){
   return `<section class="card"><div class="streak-card"><div class="streak-n num" data-count="${i.streak}">${i.streak}</div>
       <div><h2>jour${i.streak > 1 ? "s" : ""} de suite</h2><p class="small muted" style="margin:4px 0 0">Objectif atteint chaque jour travaillé. Meilleure série : ${i.best} jour${i.best > 1 ? "s" : ""}. ${i.total} installation${i.total > 1 ? "s" : ""} au total.</p></div></div></section>
     <section class="card"><div class="card-head"><h2>Badges</h2><span class="small muted">${got} sur ${i.badges.length}</span></div>
-      <div class="badges">${i.badges.map((b, n) => `<div class="badge-t${b.done ? "" : " locked"}" style="--i:${n}"><span class="medal${b.done ? " on" : ""}" aria-hidden="true"><span>${esc(b.g)}</span></span>
+      ${[["inst", "Installations"], ["serie", "Séries"], ["defi", "Défis et équipe"]].map(([cat, lab]) => `<h3 class="grp">${lab}</h3><div class="badges">${i.badges.filter(b => b.cat === cat).map((b, n) => `<div class="badge-t${b.done ? "" : " locked"}" style="--i:${n}"><span class="medal${b.done ? " on" : ""}" aria-hidden="true"><span>${esc(b.g)}</span></span>
         <b>${esc(b.t)}</b><small>${esc(b.d)}</small>
-        ${b.done ? `<span class="badge b-ok">Obtenu</span>` : `<span class="mb" aria-hidden="true"><i style="width:${b.cur / b.max * 100}%;background:var(--violet-2)"></i></span><small class="num">${b.cur} / ${b.max}</small>`}</div>`).join("")}</div></section>`;
+        ${b.done ? `<span class="badge b-ok">Obtenu</span>` : `<span class="mb" aria-hidden="true"><i style="width:${b.cur / b.max * 100}%;background:var(--violet-2)"></i></span><small class="num">${b.cur} / ${b.max}</small>`}</div>`).join("")}</div>`).join("")}</section>`;
 }
 
 /* ================= Calendrier du mois ================= */
@@ -593,15 +639,130 @@ function dayOpen(d){
   }});
 }
 
+
+/* ================= Défis ================= */
+const DEFI_M = {ok: "installations réussies", excellent: "installations en temps excellent", jours: "jours à l'objectif"};
+const CHECK = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+const defisAll = () => VIEW.demo ? [{id: "demo", titre: "Cap sur le mois", metrique: "ok", cible: 60, debut: wmStart(today()), fin: wmEnd(wmStart(today()))}] : (DB.defis || []);
+function defiVal(m, a, b, tech){
+  const f = {a, b, zone: "", tech}, st = stats(f);
+  if (m === "excellent") return st.tiers.excellent;
+  if (m === "jours") return byDay(f).filter(r => r.obj && r.state === "ok").length;
+  return st.ok.length;
+}
+function defiBoard(d){
+  const rows = memberIds().map(id => ({id, v: defiVal(d.metrique, d.debut, d.fin, id)})).sort((x, y) => y.v - x.v);
+  return {rows, total: rows.reduce((s, r) => s + r.v, 0)};
+}
+// Défis personnels, calculés automatiquement à partir des tickets : rien à configurer.
+function myDefis(){
+  const t = today(), me = myId(), wk = weekStart(t), we = addDays(wk, 5), di = dayInfo(t);
+  const d = stats({a: t, b: t, zone: "", tech: me}), w = stats({a: wk, b: we, zone: "", tech: me});
+  const wobj = [0, 1, 2, 3, 4, 5].reduce((s, i) => s + dayInfo(addDays(wk, i)).obj, 0);
+  const wdays = byDay({a: wk, b: we, zone: "", tech: me}).filter(r => r.obj && r.state === "ok").length;
+  const day = di.obj ? [
+    {id: "d-obj", t: "Atteindre l'objectif du jour", cur: Math.min(d.ok.length, di.obj), max: di.obj},
+    {id: "d-exc", t: "Une installation en temps excellent", cur: Math.min(d.tiers.excellent, 1), max: 1},
+    {id: "d-ko", t: "Une journée sans KO", cur: d.ok.length >= 1 && !d.ko.length ? 1 : 0, max: 1},
+  ] : [];
+  const week = wobj ? [
+    {id: "w-obj", t: "Objectif de la semaine", cur: Math.min(w.ok.length, wobj), max: wobj},
+    {id: "w-exc", t: "Trois installations en temps excellent", cur: Math.min(w.tiers.excellent, 3), max: 3},
+    {id: "w-days", t: "Quatre jours à l'objectif", cur: Math.min(wdays, 4), max: 4},
+  ] : [];
+  return {day, week, wk};
+}
+const defiRow = (x, i) => `<div class="defi${x.cur >= x.max ? " done" : ""}" style="--i:${i}"><span class="defi-ic">${CHECK}</span>
+  <div class="defi-b"><b>${esc(x.t)}</b><span class="mb" aria-hidden="true"><i style="width:${x.max ? x.cur / x.max * 100 : 0}%;background:${x.cur >= x.max ? "var(--ok)" : "var(--violet-2)"}"></i></span></div><span class="defi-n num">${x.cur}/${x.max}</span></div>`;
+function defiStrip(){
+  if (!VIEW.demo && !isMember()) return "";
+  const m = myDefis(); if (!m.day.length) return "";
+  const done = m.day.filter(x => x.cur >= x.max).length;
+  return `<button class="defi-strip" type="button" data-act="defis"><span class="segs" aria-hidden="true">${m.day.map(x => `<i class="${x.cur >= x.max ? "on" : ""}"></i>`).join("")}</span>
+    <span class="main"><b>Défis du jour</b><span class="small muted" style="display:block">${done === m.day.length ? "Tous relevés, bravo" : `${done} sur ${m.day.length} relevé${done > 1 ? "s" : ""}`}</span></span><span aria-hidden="true">›</span></button>`;
+}
+function defiStatus(d){
+  const t = today(), tot = defiBoard(d).total, done = tot >= d.cible;
+  if (done) return {cls: "b-ok", txt: "Relevé"};
+  if (d.fin < t) return {cls: "b-off", txt: "Terminé"};
+  if (d.debut > t) return {cls: "b-wait", txt: "À venir"};
+  const left = daysBetween(d.fin, t); return {cls: left <= 2 ? "b-warn" : "b-violet", txt: left === 0 ? "Dernier jour" : `J-${left}`};
+}
+function defisBody(){
+  const m = myDefis(), list = defisAll().slice().sort((x, y) => (y.fin || "").localeCompare(x.fin || ""));
+  const dd = m.day.filter(x => x.cur >= x.max).length, wd = m.week.filter(x => x.cur >= x.max).length, bi = badgeInfo(myId());
+  return `${isChef() && !VIEW.demo ? `<button class="btn btn-primary btn-block" type="button" data-act="defi-new">Lancer un défi pour l'équipe</button>` : ""}
+    <section class="card"><div class="card-head"><h2>Défis du jour</h2><span class="small muted">${m.day.length ? dd + " sur " + m.day.length : ""}</span></div>
+      ${m.day.length ? m.day.map(defiRow).join("") : `<p class="muted" style="margin:0">Pas de défi aujourd'hui : ce n'est pas un jour travaillé.</p>`}</section>
+    <section class="card"><div class="card-head"><h2>Défis de la semaine</h2><span class="small muted">${m.week.length ? wd + " sur " + m.week.length : ""}</span></div>
+      ${m.week.map(defiRow).join("")}</section>
+    <button class="defi-strip" type="button" data-act="badges"><span class="medal on mini" aria-hidden="true"><span>${bi.badges.filter(b => b.cat === "defi" && b.done).length}</span></span><span class="main"><b>Mes badges de défis</b><span class="small muted" style="display:block">${bi.badges.filter(b => b.cat === "defi" && b.done).length} sur ${bi.badges.filter(b => b.cat === "defi").length} obtenus</span></span><span aria-hidden="true">›</span></button>
+    <section class="card"><div class="card-head"><h2>Défis de l'équipe</h2><span class="small muted">${list.length ? list.length : ""}</span></div>
+      ${list.length ? `<div class="stack" style="gap:10px">${list.map(d => { const b = defiBoard(d), s = defiStatus(d), p = Math.min(100, b.total / d.cible * 100);
+        return `<button class="defi-card" type="button" data-act="defi-open" data-id="${esc(d.id)}"><div class="defi-top"><b>${esc(d.titre)}</b><span class="badge ${s.cls}">${s.txt}</span></div>
+          <div class="defi-big"><span class="num">${b.total}</span><small> / ${d.cible} ${esc(DEFI_M[d.metrique] || "")}</small></div>
+          <span class="mb" aria-hidden="true"><i style="width:${p}%;background:${b.total >= d.cible ? "var(--ok)" : "var(--violet-2)"}"></i></span>
+          <span class="small muted">Du ${esc(fmtDShort(d.debut))} au ${esc(fmtDShort(d.fin))}</span></button>`; }).join("")}</div>`
+        : `<div class="empty"><h3>Aucun défi d'équipe</h3><p class="muted">${isChef() && !VIEW.demo ? "Lancez un objectif commun : par exemple 60 installations avant la fin du mois." : "Votre chef d'équipe peut en lancer un."}</p></div>`}</section>`;
+}
+function defiOpen(id){
+  openSheet({title: "Défi", refresh: true, body: () => {
+    const d = defisAll().find(x => x.id === id); if (!d) return `<p class="muted">Ce défi n'existe plus.</p>`;
+    const b = defiBoard(d), s = defiStatus(d), p = Math.min(100, b.total / d.cible * 100);
+    return `<div class="stack"><div><span class="badge ${s.cls}">${s.txt}</span><h2 style="margin:8px 0 2px">${esc(d.titre)}</h2><p class="small muted" style="margin:0">Du ${esc(fmtDShort(d.debut))} au ${esc(fmtDShort(d.fin))} · ${esc(DEFI_M[d.metrique] || "")}</p></div>
+      <div class="defi-big"><span class="num">${b.total}</span><small> / ${d.cible}</small></div><span class="mb" aria-hidden="true"><i style="width:${p}%;background:${b.total >= d.cible ? "var(--ok)" : "var(--violet-2)"}"></i></span>
+      <div class="list">${b.rows.map((r, i) => `<div class="row" style="cursor:default"><span class="rank${i < 3 && r.v ? " r" + (i + 1) : ""}">${i + 1}</span><span class="main"><span class="t1">${esc(techName(r.id))}</span></span><span class="side"><b class="num" style="font-family:var(--font-s);font-size:20px;color:var(--ink)">${r.v}</b></span></div>`).join("")}</div>
+      ${isChef() && !VIEW.demo ? `<button class="btn btn-danger btn-block" type="button" data-act="defi-del" data-id="${esc(d.id)}">Supprimer ce défi</button>` : ""}</div>`;
+  }});
+}
+function defiForm(){
+  openSheet({title: "Nouveau défi", body: () => `<form id="dform" class="stack" novalidate>
+    <label class="field"><span>Titre *</span><input type="text" id="df-titre" name="titre" placeholder="ex. Cap sur les 60 installations" autocomplete="off"></label>
+    <div class="form-grid"><label class="field"><span>À mesurer</span><select id="df-m" name="m">${Object.entries(DEFI_M).map(([k, l]) => `<option value="${k}">${esc(l[0].toUpperCase() + l.slice(1))}</option>`).join("")}</select></label>
+      <label class="field"><span>Objectif de l'équipe *</span><input type="number" id="df-cible" name="cible" min="1" step="1" inputmode="numeric" placeholder="ex. 60"></label>
+      <label class="field"><span>Début</span><input type="date" id="df-a" name="a" value="${today()}"></label>
+      <label class="field"><span>Fin</span><input type="date" id="df-b" name="b" value="${addDays(today(), 6)}"></label></div>
+    <small class="muted">Chaque installation compte pour tout le monde : l'équipe vise le total, et le classement montre la part de chacun.</small>
+    <div class="err" id="df-err" role="alert"></div><button class="btn btn-primary btn-block" type="submit">Lancer le défi</button></form>`,
+    after: root => { const f = root.querySelector("#dform"); if (f && !f.dataset.b){ f.dataset.b = 1; f.addEventListener("submit", e => { e.preventDefault();
+      const err = f.querySelector("#df-err"), cible = parseInt(f.cible.value, 10);
+      if (!f.titre.value.trim()) return fail(err, "Donnez un titre au défi.", f.titre);
+      if (!(cible >= 1)) return fail(err, "Saisissez l'objectif à atteindre (au moins 1).", f.cible);
+      if (!f.a.value || !f.b.value || f.b.value < f.a.value) return fail(err, "La date de fin est avant la date de début.", f.b);
+      if (put("defis", {id: uid("f"), titre: f.titre.value.trim(), metrique: f.m.value, cible, debut: f.a.value, fin: f.b.value, authorId: myId(), createdAt: Date.now()})){ toast("Défi lancé."); closeSheet(); } }); } }});
+}
+
+
+/* ================= Félicitations ================= */
+const CELEB = {q: [], open: false};
+function celebrate(c){ CELEB.q.push(c); if (!CELEB.open) nextCeleb(); }
+function nextCeleb(){
+  const root = $("#celebrate"); if (!root) return;
+  const c = CELEB.q.shift();
+  if (!c){ CELEB.open = false; root.innerHTML = ""; return; }
+  CELEB.open = true;
+  const cols = ["#E9B949", "#5B21B6", "#0E8F5A", "#2563EB", "#D6246E", "#EA6A0A"];
+  const bits = REDUCE ? "" : Array.from({length: 30}, (_, i) => { const ang = (i / 30) * Math.PI * 2 + (i % 3) * .12, d = 110 + (i * 37) % 100;
+    return `<i style="--x:${Math.round(Math.cos(ang) * d)}px;--y:${Math.round(Math.sin(ang) * d - 20)}px;--c:${cols[i % cols.length]};--r:${(i * 53) % 360}deg;animation-delay:${(i % 6) * 40}ms"></i>`; }).join("");
+  root.innerHTML = `<div class="celeb" role="dialog" aria-modal="true" aria-label="Félicitations"><div class="celeb-card">
+    <div class="burst" aria-hidden="true">${bits}</div>
+    <span class="medal on big" aria-hidden="true"><span>${esc(c.glyph || "✓")}</span></span>
+    <div class="eyebrow" style="margin-top:14px">${esc(c.kicker || "Félicitations")}</div>
+    <h2>${esc(c.title)}</h2><p class="muted" style="margin:6px 0 0">${esc(c.sub || "")}</p>
+    <div class="btn-row two" style="margin-top:20px"><button class="btn btn-primary" type="button" data-act="celeb-next" autofocus>Continuer</button>${c.link ? `<button class="btn btn-ghost" type="button" data-act="celeb-go" data-v="${esc(c.link)}">${c.link === "badges" ? "Mes badges" : "Mes défis"}</button>` : ""}</div></div></div>`;
+  if (navigator.vibrate){ try { navigator.vibrate(30); } catch (e) {} }
+  const b = root.querySelector("[data-act=celeb-next]"); if (b) b.focus();
+}
+
 /* ================= Équipe : consignes, classement, activité, accès ================= */
 function viewTeam(){
-  const tabs = [["consignes", "Consignes"], ["badges", "Badges"], ["classement", "Classement"]];
+  const tabs = [["consignes", "Consignes"], ["defis", "Défis"], ["badges", "Badges"], ["classement", "Classement"]];
   if (isChef()) tabs.push(["activite", "Activité"]);
   if (isAdmin()) tabs.push(["acces", "Accès"]);
   if (!tabs.some(x => x[0] === UI.team)) UI.team = "consignes";
   const badges = {consignes: VIEW.demo ? 0 : pendingConsignes().length, acces: isAdmin() && !VIEW.demo ? Object.values(DB.users).filter(u => u.role === "attente").length : 0};
   const [a, b] = periodRange("mois");
-  const body = {consignes: consignesBody, badges: badgesBody, classement: classementBody, activite: () => teamSection({a, b, zone: "", tech: ""}), acces: accesBody}[UI.team]();
+  const body = {consignes: consignesBody, defis: defisBody, badges: badgesBody, classement: classementBody, activite: () => teamSection({a, b, zone: "", tech: ""}), acces: accesBody}[UI.team]();
   return `<div class="stack">${tabsHtml("tsec", tabs, UI.team, badges)}${body}</div>`;
 }
 function consignesBody(){
@@ -1031,6 +1192,12 @@ document.addEventListener("click", async e => {
     case "now": { const i = $("#" + el.dataset.t); if (i){ i.value = clockOf(Date.now()); i.dispatchEvent(new Event("change", {bubbles: true})); } break; }
     case "day": dayOpen(el.dataset.d); break;
     case "badges": UI.team = "badges"; goTab("team"); break;
+    case "defis": UI.team = "defis"; goTab("team"); break;
+    case "celeb-next": nextCeleb(); break;
+    case "celeb-go": CELEB.q = []; nextCeleb(); UI.team = el.dataset.v === "badges" ? "badges" : "defis"; goTab("team"); break;
+    case "defi-new": if (isChef() && !VIEW.demo) defiForm(); break;
+    case "defi-open": defiOpen(id); break;
+    case "defi-del": confirmSheet("Supprimer ce défi ?", "Il disparaîtra pour toute l'équipe.", "Supprimer", () => { del("defis", id); toast("Défi supprimé."); closeSheet(); }); break;
     case "open": openTicket(id); break;
     case "edit": { const t = data().find(x => x.id === id); if (t && canEditTicket(t)) ticketForm(t); break; }
     case "delete": { const t = data().find(x => x.id === id); if (!t) return;
@@ -1132,5 +1299,5 @@ let lastDay = today();
 setInterval(() => { if (today() !== lastDay){ lastDay = today(); invalidate(); if (!$("#shell").hidden) render(); } }, 60000);
 
 // Accès pour les tests automatiques
-window.__mct = {chrono, badgeInfo, S, UI, DB, VIEW, render, setDemo, openTicket, ticketForm, setGeneral, setTypes, setDurees, setExceptions, zoneForm, subzoneForm, snapshot, goTab, showAuth, showPending};
+window.__mct = {celebrate, chrono, badgeInfo, S, UI, DB, VIEW, render, setDemo, openTicket, ticketForm, setGeneral, setTypes, setDurees, setExceptions, zoneForm, subzoneForm, snapshot, goTab, showAuth, showPending};
 boot();

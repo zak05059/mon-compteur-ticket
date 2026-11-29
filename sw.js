@@ -1,6 +1,6 @@
 // Service worker : garde l'application disponible sans réseau.
 // Changez VERSION à chaque mise à jour pour forcer le rafraîchissement sur les téléphones.
-const VERSION = "mct-v1.0.4";
+const VERSION = "mct-v2.0.0";
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./firebase-config.js",
   "./style.css", "./app.js", "./store.js", "./pdf.js", "./data.js",
@@ -19,8 +19,8 @@ self.addEventListener("fetch", event => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  // Les échanges avec Firestore et l'authentification ne passent jamais par le cache.
-  if (url.hostname.endsWith("googleapis.com") || url.hostname.endsWith("firebaseio.com") || url.hostname.includes("identitytoolkit")) return;
+  // Les échanges avec Firestore et l'authentification ne passent jamais par le cache (sauf les polices Google).
+  if (url.hostname !== "fonts.googleapis.com" && url.hostname.endsWith("googleapis.com") || url.hostname.endsWith("firebaseio.com") || url.hostname.includes("identitytoolkit")) return;
   // Bibliothèques (Firebase, PDF, polices) : cache d'abord, réseau ensuite.
   if (url.hostname === "www.gstatic.com" || url.hostname === "cdnjs.cloudflare.com" || url.hostname.startsWith("fonts.")) {
     event.respondWith(caches.open(VERSION).then(async c => {

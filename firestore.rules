@@ -1,11 +1,11 @@
 rules_version = '2';
 
-// Règles de sécurité de Mon Compteur de Ticket.
+// Règles de sécurité de Compteur Ticket.
 // Rôles (champ « role » du document users/{uid}) :
-//   attente     compte créé, en attente de validation : ne voit rien
-//   technicien  saisit et modifie ses propres tickets, crée des sous-zones
-//   chef        tout ce que fait le technicien + modifie tous les tickets, gère les zones
-//   admin       tout ce que fait le chef + réglages et validation des comptes
+//   attente     compte créé mais adresse non autorisée : ne voit rien
+//   technicien  saisit et modifie ses propres tickets, crée des sous-zones, suit ses consignes
+//   chef        tout ce que fait le technicien + modifie tous les tickets, zones, consignes et appréciations
+//   admin       tout ce que fait le chef + réglages, adresses autorisées et rôles
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -18,19 +18,40 @@ service cloud.firestore {
     function isChef() { return role() in ['chef', 'admin']; }
     function isAdmin() { return role() == 'admin'; }
 
+    // Adresse du compte Google, uniquement si Google l'a vérifiée.
+    function mail() { return request.auth.token.email.lower(); }
+    function verified() { return request.auth.token.email_verified == true; }
+    function noSettings() { return !exists(/databases/$(database)/documents/settings/main); }
+    function invitedAs(r) { return verified() && exists(/databases/$(database)/documents/invitations/$(mail())) && get(/databases/$(database)/documents/invitations/$(mail())).data.role == r; }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isMember());
-      // Création de son propre profil, toujours « en attente ».
-      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'attente';
-      // Chacun peut changer son nom, jamais son rôle. L'admin peut tout changer.
-      allow update: if isAdmin() || (request.auth.uid == uid && request.resource.data.role == resource.data.role);
+      // Création de son propre profil : en attente, ou rôle d'une invitation, ou administrateur si le projet est neuf.
+      allow create: if signedIn() && request.auth.uid == uid && (
+        request.resource.data.role == 'attente'
+        || (request.resource.data.role in ['technicien', 'chef', 'admin'] && invitedAs(request.resource.data.role))
+        || (request.resource.data.role == 'admin' && noSettings()));
+      // Chacun peut changer son nom, jamais son rôle (sauf invitation ou projet neuf). L'admin peut tout changer.
+      allow update: if isAdmin() || (request.auth.uid == uid && (
+        request.resource.data.role == resource.data.role
+        || (resource.data.role == 'attente' && request.resource.data.role in ['technicien', 'chef', 'admin'] && invitedAs(request.resource.data.role))
+        || (resource.data.role == 'attente' && request.resource.data.role == 'admin' && noSettings())));
+      allow delete: if isAdmin();
+    }
+
+    // Adresses autorisées : seul l'administrateur les écrit.
+    match /invitations/{email} {
+      allow read: if isAdmin() || (signedIn() && verified() && mail() == email);
+      allow create, update: if isAdmin() && request.resource.data.role in ['technicien', 'chef', 'admin'];
       allow delete: if isAdmin();
     }
 
     match /tickets/{id} {
       allow read: if isMember();
       allow create: if isMember() && (request.resource.data.techId == request.auth.uid || isChef());
-      allow update, delete: if isChef() || (isMember() && resource.data.techId == request.auth.uid);
+      // Un technicien ne peut ni modifier le ticket d'un autre, ni le réattribuer.
+      allow update: if isChef() || (isMember() && resource.data.techId == request.auth.uid && request.resource.data.techId == request.auth.uid);
+      allow delete: if isChef() || (isMember() && resource.data.techId == request.auth.uid);
     }
 
     match /subzones/{id} {
@@ -45,6 +66,23 @@ service cloud.firestore {
 
     match /reports/{id} {
       allow read, create: if isMember();
+      allow delete: if isChef();
+    }
+
+    // Consignes : le chef les crée ; chaque membre ne modifie que sa propre ligne de suivi (lu / fait).
+    match /consignes/{id} {
+      allow read: if isMember();
+      allow create, delete: if isChef();
+      allow update: if isChef() || (isMember()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['suivi'])
+        && request.resource.data.get('suivi', {}).diff(resource.data.get('suivi', {})).affectedKeys().hasOnly([request.auth.uid]));
+    }
+
+    // Appréciations mensuelles : note de 0 à 10 ou vide.
+    match /notes/{id} {
+      allow read: if isMember();
+      allow create, update: if isChef() && (request.resource.data.appreciation == null
+        || (request.resource.data.appreciation is number && request.resource.data.appreciation >= 0 && request.resource.data.appreciation <= 10));
       allow delete: if isChef();
     }
 

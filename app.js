@@ -2,7 +2,7 @@
 import {
   DIFFS, MAIN_DIFFS, DIFF_L, STATUTS, ROLES, EXC_TYPES, JOURS, TIER, DAY_STATE, PERIODS,
   DB, VIEW, data, slug, today, dow, parseYmd, fmtD, fmtDShort, fmtDur, fmtHeure, parseHMS, secToHMS, esc, pct, nkey, uid,
-  settings, zones, zoneByCode, subzonesOf, szLabel, dayInfo, wmStart, wmEnd, periodRange, periodLabel,
+  settings, zones, zoneByCode, subzonesOf, szLabel, dayInfo, wmStart, wmEnd, weekStart, addDays, periodRange, periodLabel,
   targetFor, dur, tierOf, invalidate, countedOk, stats, byDay, zoneStats, subzoneStats, alerts, makeDemo,
 } from "./data.js";
 import { createStore, errorText } from "./store.js";
@@ -10,17 +10,18 @@ import { makePdf, deliverFile } from "./pdf.js";
 
 const $ = s => document.querySelector(s);
 const clean = o => JSON.parse(JSON.stringify(o));
+DB.consignes = DB.consignes || []; DB.notes = DB.notes || []; DB.invitations = DB.invitations || [];
 
 /* ================= État ================= */
 const S = {store: null, mode: "", user: null, profile: null, sync: {pending: false, cache: false}, online: navigator.onLine, subscribed: false, installEvt: null};
 const UI = {
-  tab: "home", homeScope: "team", authTab: "login",
+  tab: "home", homeScope: "team", authTab: "login", team: "consignes", enter: true, sheetNew: false,
   tk: {q: "", per: "mois", statut: "", zone: "", diff: ""},
-  dash: {per: "mois", a: "", b: "", zone: "", tech: ""},
+  dash: {per: "mois", a: "", b: "", zone: "", tech: "", sec: "prod"},
   rep: {per: "mois-prec", a: "", b: "", zone: ""}, xper: "mois",
   openZone: null, sheet: null,
 };
-try { const s = JSON.parse(localStorage.getItem("mct:ui") || "{}"); if (s.tab) UI.tab = s.tab; if (s.homeScope) UI.homeScope = s.homeScope; } catch (e) {}
+try { const s = JSON.parse(localStorage.getItem("mct:ui") || "{}"); if (s.tab && s.tab !== "menu") UI.tab = s.tab; if (s.homeScope) UI.homeScope = s.homeScope; } catch (e) {}
 const rememberUI = () => { try { localStorage.setItem("mct:ui", JSON.stringify({tab: UI.tab, homeScope: UI.homeScope})); } catch (e) {} };
 
 const role = () => VIEW.demo ? "admin" : (S.profile && S.profile.role) || "";
@@ -75,17 +76,21 @@ async function boot(){
   });
 }
 function hideSplash(){ $("#splash").hidden = true; }
-function showFatal(msg){ hideSplash(); $("#shell").hidden = true; const a = $("#auth"); a.hidden = false; a.innerHTML = `<div class="auth"><div class="card auth-card"><div class="auth-brand"><img src="logo.jpg" alt=""><h1>Mon Compteur de Ticket</h1></div><p class="err">${esc(msg)}</p><button class="btn btn-ghost btn-block" type="button" onclick="location.reload()">Réessayer</button></div></div>`; }
+const GLOGO = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
+const FIBRE = `<svg class="auth-fib" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <path d="M-20 120 C 120 60, 180 220, 420 160"/><path d="M-20 430 C 100 360, 260 520, 420 430"/><path d="M-20 700 C 140 640, 200 780, 420 700"/>
+  <path class="pulse" d="M-20 120 C 120 60, 180 220, 420 160"/><path class="pulse b" d="M-20 430 C 100 360, 260 520, 420 430"/><path class="pulse c" d="M-20 700 C 140 640, 200 780, 420 700"/></svg>`;
+function authShell(inner){ hideSplash(); $("#shell").hidden = true; closeSheet(); const a = $("#auth"); a.hidden = false; a.innerHTML = `<div class="auth">${FIBRE}<div class="auth-card">${inner}</div></div>`; return a; }
+function showFatal(msg){
+  authShell(`<div class="auth-brand"><img src="logo.jpg" alt=""><h1>Compteur Ticket</h1></div><div class="card stack"><p class="err" style="margin:0">${esc(msg)}</p><button class="btn btn-ghost btn-block" type="button" onclick="location.reload()">Réessayer</button></div>`);
+}
 function showAuth(msg){
-  hideSplash(); $("#shell").hidden = true; closeSheet();
-  const a = $("#auth"); a.hidden = false;
-  a.innerHTML = `<div class="auth"><div class="auth-card">
-    <div class="auth-brand"><img src="logo.jpg" alt="KBOWD Group"><h1>Mon Compteur de Ticket</h1><p>Suivi des installations FTTH · KBOWD Group</p></div>
-    <div class="card"><div class="stack">
-      <button class="btn btn-primary btn-block" type="button" id="a-google">Continuer avec Google</button>
+  const a = authShell(`<div class="auth-brand"><img src="logo.jpg" alt="KBOWD Group"><h1>Compteur Ticket</h1><p>Suivi des installations FTTH · KBOWD Group</p></div>
+    <div class="card stack">
+      <button class="gbtn" type="button" id="a-google">${GLOGO}<span>Continuer avec Google</span></button>
       <div class="err" id="a-err" role="alert">${msg ? esc(msg) : ""}</div>
-      <p class="small muted" style="margin:0;text-align:center">Connectez-vous avec votre compte Google. À la première connexion, un administrateur doit valider votre accès avant que vous puissiez saisir.</p>
-    </div></div></div></div>`;
+      <p class="small muted" style="margin:0;text-align:center">Accès sur invitation. Connectez-vous avec l'adresse Google que l'administrateur a autorisée.</p>
+    </div>`);
   const g = a.querySelector("#a-google");
   g.addEventListener("click", async () => {
     const err = a.querySelector("#a-err"); err.textContent = ""; g.disabled = true;
@@ -93,15 +98,14 @@ function showAuth(msg){
   });
 }
 function showPending(){
-  hideSplash(); $("#shell").hidden = true;
-  const a = $("#auth"); a.hidden = false;
-  a.innerHTML = `<div class="auth"><div class="auth-card"><div class="auth-brand"><img src="logo.jpg" alt=""><h1>Compte en attente</h1>
-    <p>Bonjour ${esc(S.profile.nom || "")}. Un administrateur doit valider votre compte. Cet écran s'ouvrira tout seul dès la validation.</p></div>
-    <div class="card stack"><div class="kv"><dt>Compte</dt><dd>${esc(S.user.email || "")}</dd><dt>Statut</dt><dd><span class="badge b-gold">En attente</span></dd></div>
-    <button class="btn btn-ghost btn-block" type="button" data-act="logout">Se déconnecter</button></div></div></div>`;
+  authShell(`<div class="auth-brand"><img src="logo.jpg" alt=""><h1>Accès en attente</h1>
+    <p>Bonjour ${esc((S.profile.nom || "").split(" ")[0])}. Cette adresse n'est pas encore autorisée.</p></div>
+    <div class="card stack"><dl class="kv"><dt>Adresse</dt><dd>${esc(S.user.email || "")}</dd><dt>Statut</dt><dd><span class="badge b-gold">En attente de l'administrateur</span></dd></dl>
+    <p class="small muted" style="margin:0">Donnez cette adresse à l'administrateur. Dès qu'il l'aura autorisée, cet écran s'ouvrira tout seul.</p>
+    <div class="btn-row"><button class="btn btn-ghost" type="button" data-act="copy-mail">Copier l'adresse</button><button class="btn btn-ghost" type="button" data-act="logout">Changer de compte</button></div></div>`);
 }
 function showShell(){
-  hideSplash(); $("#auth").hidden = true; $("#auth").innerHTML = ""; $("#shell").hidden = false;
+  hideSplash(); $("#auth").hidden = true; $("#auth").innerHTML = ""; $("#shell").hidden = false; UI.enter = true;
   if (!S.subscribed){
     S.subscribed = true;
     S.store.subscribe((kind, items) => {
@@ -109,13 +113,52 @@ function showShell(){
       else if (kind === "users") DB.users = Object.fromEntries(items.map(u => [u.uid, u]));
       else if (kind === "zones") DB.zonesDb = items;
       else DB[kind] = items;
+      if (kind === "settings" && items == null && isAdmin() && !VIEW.demo) S.store.putSettings(clean(settings())).catch(() => {});
       changed();
     }, sync => { S.sync = sync; paintSync(); }, e => toast(errorText(e)));
   }
   render();
 }
 
+/* ================= Consignes, score, équipe ================= */
+const fmtTs = ts => ts ? new Date(ts).toLocaleString("fr-FR", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "";
+const initials = n => String(n || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+function memberIds(){
+  const ids = new Set(Object.values(DB.users).filter(u => ["technicien", "chef", "admin"].includes(u.role)).map(u => u.uid));
+  data().forEach(t => { if (t.techId) ids.add(t.techId); });
+  return [...ids];
+}
+function recipients(c){
+  if (c.pour && c.pour !== "all") return [c.pour];
+  return Object.values(DB.users).filter(u => ["technicien", "chef", "admin"].includes(u.role) && u.uid !== c.authorId).map(u => u.uid);
+}
+const forMe = c => c.pour === "all" ? c.authorId !== myId() : c.pour === myId();
+const myState = c => (c.suivi && c.suivi[myId()]) || {};
+function cState(c){
+  const t = today(), late = c.echeance && c.echeance < t;
+  return {late, label: late ? "En retard" : c.echeance === t ? "Pour aujourd'hui" : c.echeance ? "Avant le " + fmtD(c.echeance) : "Sans échéance"};
+}
+const pendingConsignes = () => DB.consignes.filter(c => forMe(c) && !myState(c).fait).sort((x, y) => (x.echeance || "9999").localeCompare(y.echeance || "9999"));
+function scoreOf(uid, a, b){
+  const st = stats({a, b, tech: uid}), nt = st.timed.length, okn = st.ok.length;
+  const real = st.obj ? Math.min(100, pct(okn, st.obj)) : null;
+  const cible = nt ? pct(st.tiers.excellent + st.tiers.objectif, nt) : null;
+  const reus = okn + st.ko.length ? pct(okn, okn + st.ko.length) : null;
+  const w = [[real, .5], [cible, .3], [reus, .2]].filter(x => x[0] != null), tw = w.reduce((s, x) => s + x[1], 0);
+  const auto = tw ? w.reduce((s, x) => s + x[0] * x[1], 0) / tw : 0;
+  const note = DB.notes.find(n => n.id === uid + "_" + a);
+  const app = note && note.appreciation != null && note.appreciation !== "" ? +note.appreciation : null;
+  const total = app != null ? auto * .7 + app * 10 * .3 : auto;
+  return {uid, st, real, cible, reus, auto, app, note, total, okn};
+}
+function ranking(){
+  const [a, b] = periodRange("mois");
+  return memberIds().map(id => scoreOf(id, a, b)).sort((x, y) => y.total - x.total || y.okn - x.okn);
+}
+
 /* ================= Rendu ================= */
+const TITLES = {home: "Accueil", tickets: "Tickets", dash: "Analyse", team: "Équipe", zones: "Zones", menu: "Menu"};
+const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let pending = false;
 function changed(){ invalidate(); if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; if (!$("#shell").hidden) render(); }); }
 function paintSync(){
@@ -125,49 +168,85 @@ function paintSync(){
   else if (!S.online){ cls = "off"; txt = S.sync.pending ? "Hors ligne · en attente d'envoi" : "Hors ligne"; }
   else if (S.sync.pending){ cls = "off"; txt = "Envoi…"; }
   el.className = "sync " + cls; el.title = txt; el.setAttribute("aria-label", txt); el.querySelector("span").textContent = txt;
+  document.body.dataset.net = S.mode === "local" ? "local" : S.online ? "on" : "off";
+}
+function badgeCount(){
+  if (VIEW.demo) return 0;
+  let n = pendingConsignes().length;
+  if (isAdmin()) n += Object.values(DB.users).filter(u => u.role === "attente").length;
+  return n;
 }
 function render(){
   const t = today(), ws = wmStart(t);
-  $("#subtitle").textContent = `${JOURS[dow(t)][0].toUpperCase() + JOURS[dow(t)].slice(1)} ${fmtD(t)} · mois ${fmtD(ws).slice(0, 5)}–${fmtD(wmEnd(ws)).slice(0, 5)}`;
-  const name = (S.profile && S.profile.nom) || "?";
-  $("#avatarBtn").textContent = name.trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+  $("#pageTitle").textContent = TITLES[UI.tab] || "Accueil";
+  $("#subtitle").textContent = `${JOURS[dow(t)][0].toUpperCase() + JOURS[dow(t)].slice(1, 3)}. ${fmtD(t).slice(0, 5)} · mois ${fmtD(ws).slice(0, 5)} → ${fmtD(wmEnd(ws)).slice(0, 5)}`;
+  $("#avatarBtn").textContent = initials((S.profile && S.profile.nom) || "?");
+  const nb = badgeCount(), tb = document.querySelector('.dock-btn[data-tab="team"]'); if (nb) tb.dataset.badge = nb; else delete tb.dataset.badge;
   paintSync();
   const banner = $("#banner");
   if (VIEW.demo){ banner.hidden = false; banner.innerHTML = `<span><b>Mode exemple.</b> Essayez librement : rien n'est enregistré.</span><button type="button" data-act="demo-off">Quitter</button>`; }
   else if (S.mode === "local"){ banner.hidden = false; banner.innerHTML = `<span>Firebase n'est pas encore configuré : les tickets restent sur ce téléphone.</span>`; }
   else banner.hidden = true;
   document.querySelectorAll(".dock-btn").forEach(b => b.setAttribute("aria-current", b.dataset.tab === UI.tab ? "page" : "false"));
-  const fn = {home: viewHome, tickets: viewTickets, dash: viewDash, zones: viewZones, menu: viewMenu}[UI.tab] || viewHome;
-  $("#view").innerHTML = fn();
+  const v = $("#view"); v.classList.toggle("enter", !!UI.enter);
+  const fn = {home: viewHome, tickets: viewTickets, dash: viewDash, team: viewTeam, zones: viewZones, menu: viewMenu}[UI.tab] || viewHome;
+  v.innerHTML = fn();
+  if (UI.enter){ UI.enter = false; runCounts(v); }
   if (UI.sheet && UI.sheet.refresh) renderSheet();
 }
+// Les chiffres montent de 0 à leur valeur à l'ouverture d'un écran (jamais à chaque mise à jour des données).
+function runCounts(root){
+  if (REDUCE) return;
+  root.querySelectorAll("[data-count]").forEach(el => {
+    const to = +el.dataset.count; if (!isFinite(to) || to === 0) return;
+    const t0 = performance.now(), D = 800, fin = el.textContent;
+    const step = now => { const k = Math.min(1, (now - t0) / D); el.textContent = k < 1 ? String(Math.round(to * (1 - Math.pow(1 - k, 3)))) : fin; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
 
-function ring(v, max){
-  const r = 66, c = 2 * Math.PI * r, p = max ? Math.min(v / max, 1) : 0, done = max && v >= max;
-  return `<svg viewBox="0 0 164 164" aria-hidden="true">
-    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${done ? "var(--ok)" : "var(--violet)"}"/><stop offset="1" stop-color="${done ? "var(--ok)" : "var(--gold)"}"/></linearGradient>
-    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-    <circle cx="82" cy="82" r="${r}" fill="none" stroke="var(--glass-2)" stroke-width="12"/>
-    <circle cx="82" cy="82" r="${r + 10}" fill="none" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 6"/>
-    ${p > 0 ? `<circle cx="82" cy="82" r="${r}" fill="none" stroke="url(#rg)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" filter="url(#glow)"/>` : ""}</svg>`;
+/* Jauge de puissance : arc de 270° gradué, comme un lecteur de niveau optique. */
+function gauge(v, max){
+  const R = 74, C = 2 * Math.PI * R, ARC = C * .75, p = max ? Math.min(v / max, 1) : 0, done = max && v >= max, off = ARC * (1 - p);
+  const N = 36, ticks = [];
+  for (let i = 0; i <= N; i++){
+    const a = (135 + 270 * i / N) * Math.PI / 180, r1 = R + 13, r2 = R + (i % 3 === 0 ? 21 : 17), lit = p > 0 && i / N <= p + .001;
+    ticks.push(`<line class="tk${lit ? " on" : ""}" x1="${(100 + r1 * Math.cos(a)).toFixed(1)}" y1="${(100 + r1 * Math.sin(a)).toFixed(1)}" x2="${(100 + r2 * Math.cos(a)).toFixed(1)}" y2="${(100 + r2 * Math.sin(a)).toFixed(1)}"${lit && done ? ' style="stroke:var(--ok)"' : ""}/>`);
+  }
+  return `<svg class="gauge-svg" viewBox="0 0 200 200" aria-hidden="true" style="--arc:${ARC.toFixed(1)}">
+    <defs><linearGradient id="gg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${done ? "var(--ok)" : "var(--gold-fill)"}"/><stop offset="1" stop-color="${done ? "var(--ok)" : "#FFE28F"}"/></linearGradient></defs>
+    ${ticks.join("")}
+    <circle class="g-track" cx="100" cy="100" r="${R}" stroke-dasharray="${ARC.toFixed(1)} ${C.toFixed(1)}" transform="rotate(135 100 100)"/>
+    ${p > 0 ? `<circle class="g-val" cx="100" cy="100" r="${R}" stroke="url(#gg)" stroke-dasharray="${ARC.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(135 100 100)"/>` : ""}</svg>`;
+}
+/* Une colonne par jour, une LED par installation : allumée = faite, pointillée = encore attendue. */
+function ports(wk, t){
+  const L = ["L", "M", "M", "J", "V", "S"];
+  return `<div class="ports" role="img" aria-label="Installations de la semaine, une LED par installation">${wk.map((x, i) => {
+    let segs = "";
+    if (!x.obj && !x.ok) segs = `<i class="rest"></i>`;
+    else { const n = Math.min(7, Math.max(x.obj, x.ok, 1)), lit = x.fut ? 0 : Math.min(x.ok, n);
+      for (let k = 0; k < n; k++) segs += `<i class="${k < lit ? (x.obj && k >= x.obj ? "on extra" : "on") : (x.obj ? "want" : "")}" style="--k:${k}"></i>`; }
+    return `<div class="pcol${x.d === t ? " now" : ""}" style="--c:${i}"><div class="pstack">${segs}</div><b>${!x.obj && !x.ok ? "—" : (x.fut ? "·" : x.ok) + "/" + x.obj}</b><span>${L[i]}</span></div>`;
+  }).join("")}</div>`;
 }
 function emptyBlock(wrap = true){
   return `<div class="${wrap ? "card " : ""}empty"><h3>Aucun ticket pour le moment</h3>
     <p class="muted">Touchez le bouton « + » pour saisir votre première installation.</p>
-    <div class="btn-row" style="justify-content:center;margin-top:14px"><button class="btn btn-primary" data-act="new-ticket" type="button">+ Nouveau ticket</button>
+    <div class="btn-row" style="justify-content:center;margin-top:14px"><button class="btn btn-primary" data-act="new-ticket" type="button">Nouveau ticket</button>
     <button class="btn btn-ghost" data-act="demo-on" type="button">Voir avec des exemples</button></div></div>`;
 }
 function perfMini(t){
   const tg = targetFor(t.type, t.zone), d = dur(t), tier = tierOf(d, tg), max = tg.objectif * 1.4;
-  return `<button class="mini" type="button" data-act="open" data-id="${t.id}" style="background:none;border-left:0;border-right:0;border-top:0;text-align:left;width:100%">
-    <span class="mt">${esc(t.numero)} · ${esc(szLabel(t.zone, t.sousZone))}</span><span class="md ${TIER[tier].c}">${fmtDur(d)}</span>
+  return `<button class="mini" type="button" data-act="open" data-id="${t.id}">
+    <span class="mt"><span class="mono">${esc(t.numero)}</span> · ${esc(szLabel(t.zone, t.sousZone))}</span><span class="md ${TIER[tier].c}">${fmtDur(d)}</span>
     <span class="mb"><i style="width:${Math.min(d / max, 1) * 100}%;background:${TIER[tier].col}"></i><s style="left:${tg.excellent / max * 100}%"></s><s style="left:${tg.objectif / max * 100}%"></s></span></button>`;
 }
 function installCard(){
   const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   if (standalone) return "";
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
-  if (S.installEvt) return `<section class="card" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1 1 200px"><h2>Installer l'application</h2><p class="small muted" style="margin:4px 0 0">Ajoutez Mon Compteur de Ticket à l'écran d'accueil du téléphone.</p></div><button class="btn btn-primary" type="button" data-act="install">Installer</button></section>`;
+  if (S.installEvt) return `<section class="card" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1 1 200px"><h2>Installer l'application</h2><p class="small muted" style="margin:4px 0 0">Ajoutez Compteur Ticket à l'écran d'accueil du téléphone.</p></div><button class="btn btn-primary" type="button" data-act="install">Installer</button></section>`;
   if (ios) return `<section class="card"><h2>Installer sur iPhone</h2><p class="small muted" style="margin:6px 0 0">Dans Safari, touchez Partager puis « Sur l'écran d'accueil ».</p></section>`;
   return "";
 }
@@ -179,31 +258,45 @@ function viewHome(){
   let msg, cls;
   if (!info.obj){ msg = `${info.type} : pas d'objectif aujourd'hui`; cls = "off"; }
   else if (st.ok.length >= info.obj){ msg = "Objectif du jour atteint"; cls = "ok"; }
-  else { msg = `Il en manque ${info.obj - st.ok.length}`; cls = st.ok.length ? "warn" : "ko"; }
+  else { msg = `Il en manque ${info.obj - st.ok.length} pour atteindre l'objectif`; cls = st.ok.length ? "warn" : "ko"; }
   const recent = [...data()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 5);
   const perfToday = st.timed.slice().sort((a, b) => dur(b) - dur(a));
+  const [ma, mb] = periodRange("mois"), stm = stats({a: ma, b: mb, tech: f.tech}), wsd = weekStart(t);
+  const wk = [0, 1, 2, 3, 4, 5].map(i => { const d = addDays(wsd, i); return {d, ok: d <= t ? stats({a: d, b: d, tech: f.tech}).ok.length : 0, obj: dayInfo(d).obj, fut: d > t}; });
+  const zt = zoneStats({a: ma, b: mb, zone: "", tech: f.tech}).filter(z => z.any).sort((x, y) => y.ok - x.ok).slice(0, 4);
+  const pend = VIEW.demo ? [] : pendingConsignes();
+  const perDay = stm.worked ? Math.round(stm.ok.length / stm.worked * 10) / 10 : null;
   return `<div class="stack">
     ${installCard()}
-    <section class="card">
-      <div class="card-head"><div><div class="eyebrow">Aujourd'hui</div><h2 style="margin-top:2px">${esc(JOURS[dow(t)][0].toUpperCase() + JOURS[dow(t)].slice(1))} ${fmtDShort(t)}</h2></div>
+    <section class="card hero">
+      <div class="hero-top"><div><h2>Production du mois</h2><p class="small muted" style="margin:2px 0 0">${fmtD(ma).slice(0, 5)} → ${fmtD(mb).slice(0, 5)} · ${stm.worked} jour${stm.worked > 1 ? "s" : ""} travaillé${stm.worked > 1 ? "s" : ""}</p></div>
         <div class="seg" role="group" aria-label="Portée"><button type="button" data-act="scope" data-v="team" aria-pressed="${UI.homeScope === "team"}">Équipe</button><button type="button" data-act="scope" data-v="me" aria-pressed="${UI.homeScope === "me"}">Moi</button></div></div>
-      <div class="hero">
-        <div class="ring">${ring(st.ok.length, info.obj)}<div class="val"><span class="big num">${st.ok.length}<small>/${info.obj}</small></span><span class="lbl">installations</span></div></div>
-        <div class="stack" style="gap:12px;min-width:0;width:100%">
-          <div class="hero-msg ${cls}">${esc(msg)}</div>
-          <div class="kpis">
-            <div class="kpi"><div class="k">KO du jour</div><div class="v c-ko">${st.ko.length}</div></div>
-            <div class="kpi"><div class="k">Temps moyen</div><div class="v sm num">${fmtDur(st.avgDur)}</div></div>
-            <div class="kpi"><div class="k">Cible tenue</div><div class="v ${inTarget == null ? "" : inTarget >= 80 ? "c-ok" : inTarget >= 50 ? "c-gold" : "c-warn"}">${inTarget == null ? "—" : Math.round(inTarget) + "%"}</div></div>
-          </div>
-          <div class="small muted">Objectif de durée : excellent jusqu'à ${fmtDur(tg.excellent)}, objectif jusqu'à ${fmtDur(tg.objectif)}</div>
-        </div>
+      <div class="gauge">${gauge(stm.ok.length, stm.obj)}<div class="g-in"><span class="g-n num" data-count="${stm.ok.length}">${stm.ok.length}</span><span class="g-o">sur ${stm.obj} prévues</span></div></div>
+      <div class="hero-stats">
+        <div><b class="num ${stm.realisation >= 100 ? "c-ok" : "c-gold"}">${stm.obj ? Math.round(stm.realisation) + "%" : "—"}</b><span>Réalisation</span></div>
+        <div><b class="num ${stm.ecart >= 0 ? "c-ok" : "c-ko"}">${stm.ecart > 0 ? "+" : ""}${stm.ecart}</b><span>Écart</span></div>
+        <div><b class="num">${perDay == null ? "—" : String(perDay).replace(".", ",")}</b><span>Par jour</span></div>
       </div>
+      ${ports(wk, t)}
+      <div class="btn-row two"><button class="btn btn-primary" type="button" data-act="new-ticket">Nouveau ticket</button><button class="btn btn-violet" type="button" data-tab="dash">Analyse</button></div>
+    </section>
+    ${pend.length ? `<button class="notice" type="button" data-act="consignes" style="text-align:left;width:100%;color:inherit;min-height:60px"><span class="led warn"></span><span class="main"><b>${pend.length} consigne${pend.length > 1 ? "s" : ""} à traiter</b><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pend[0].titre)}${pend.length > 1 ? " · et " + (pend.length - 1) + " autre" + (pend.length > 2 ? "s" : "") : ""}</span></span><span aria-hidden="true">›</span></button>` : ""}
+    <section class="card">
+      <div class="card-head"><h2>Aujourd'hui</h2><span class="small muted">${esc(JOURS[dow(t)][0].toUpperCase() + JOURS[dow(t)].slice(1))} ${fmtDShort(t)}</span></div>
+      <div class="msg ${cls}"><i class="led ${cls}" aria-hidden="true"></i>${esc(msg)}</div>
+      <div class="cells">
+        <div class="cell"><span class="cv"><span class="num" data-count="${st.ok.length}">${st.ok.length}</span><small> / ${info.obj}</small></span><span class="ck">Installations</span></div>
+        <div class="cell"><span class="cv ${st.ko.length ? "c-ko" : ""}">${st.ko.length}</span><span class="ck">KO du jour</span></div>
+        <div class="cell"><span class="cv sm mono">${fmtDur(st.avgDur)}</span><span class="ck">Temps moyen</span></div>
+        <div class="cell"><span class="cv ${inTarget == null ? "" : inTarget >= 80 ? "c-ok" : inTarget >= 50 ? "c-gold" : "c-warn"}">${inTarget == null ? "—" : Math.round(inTarget) + "%"}</span><span class="ck">Cible tenue</span></div>
+      </div>
+      <p class="small muted" style="margin:12px 0 0">Objectif de durée : excellent jusqu'à ${fmtDur(tg.excellent)}, objectif jusqu'à ${fmtDur(tg.objectif)}.</p>
     </section>
     <section class="card">
       <div class="card-head"><h2>Difficultés du jour</h2><span class="small muted">Touchez pour voir les tickets</span></div>
       <div class="counters">${MAIN_DIFFS.map(d => { const n = st.diffs[d.k].length; return `<button class="counter ${n ? "hot" : ""}" type="button" data-act="diff-list" data-k="${d.k}" data-per="jour"><span class="n num">${n}</span><span class="t">${esc(d.l)}</span></button>`; }).join("")}</div>
     </section>
+    ${zt.length ? `<section><div class="card-head"><h2>Zones du mois</h2><button class="link" type="button" data-tab="zones">Toutes les zones</button></div><div class="nodes">${zt.map((z, i) => `<div class="node${i === 0 ? " top" : ""}"><div class="node-h"><b>${esc(z.z.code)}</b><span class="small ${z.ko ? "c-ko" : "muted"}">${z.ko ? z.ko + " KO" : ""}</span></div><div class="node-q">${esc(z.z.quartiers || "")}</div><div class="node-v num">${z.ok}<small> OK</small></div><div class="node-s">${fmtDur(z.avg)}</div></div>`).join("")}</div></section>` : ""}
     ${perfToday.length ? `<section class="card"><div class="card-head"><h2>Performance du jour</h2><span class="small muted">Durée de chaque installation</span></div>${perfToday.map(perfMini).join("")}</section>` : ""}
     ${data().length ? `<section class="card"><div class="card-head"><h2>Derniers tickets</h2><button class="link" type="button" data-act="tab" data-v="tickets">Tout voir</button></div>
       <div class="list">${recent.map(ticketRow).join("")}</div></section>` : emptyBlock()}
@@ -216,9 +309,9 @@ function ticketRow(t){
   const dup = t.statut === "OK" && !countedOk().has(t.id);
   return `<button class="row" type="button" data-act="open" data-id="${t.id}">
     <span class="dot ${s.c}" aria-hidden="true"></span>
-    <span class="main"><span class="t1">${esc(t.numero)} · ${esc(szLabel(t.zone, t.sousZone))}</span>
+    <span class="main"><span class="t1"><span class="mono">${esc(t.numero)}</span> · ${esc(szLabel(t.zone, t.sousZone))}</span>
       <span class="t2">${fmtD(t.date)} · ${esc(s.s)}${diffs ? " · " + esc(diffs) : ""}${dup ? " · doublon non compté" : ""}</span></span>
-    <span class="side">${d != null ? `<span class="num">${fmtDur(d)}</span>${tier ? `<span class="badge ${TIER[tier].b}">${TIER[tier].l}</span>` : ""}` : `<span class="badge b-${s.c}">${esc(s.s)}</span>`}</span>
+    <span class="side">${d != null ? `<span class="mono">${fmtDur(d)}</span>${tier ? `<span class="badge ${TIER[tier].b}">${TIER[tier].l}</span>` : ""}` : `<span class="badge b-${s.c}">${esc(s.s)}</span>`}</span>
   </button>`;
 }
 function periodSelect(id, val, withTout){
@@ -227,6 +320,9 @@ function periodSelect(id, val, withTout){
 }
 function zoneSelect(id, val){
   return `<select id="${id}" data-bind="${id}" aria-label="Zone"><option value="">Toutes les zones</option>${zones().filter(z => z.actif !== false || z.code === val).map(z => `<option value="${esc(z.code)}" ${val === z.code ? "selected" : ""}>${esc(z.code)}</option>`).join("")}</select>`;
+}
+function tabsHtml(act, list, cur, badges = {}){
+  return `<div class="tabs" role="tablist">${list.map(([k, l]) => `<button type="button" role="tab" aria-selected="${cur === k}" data-act="${act}" data-v="${k}">${esc(l)}${badges[k] ? `<b class="tb">${badges[k]}</b>` : ""}</button>`).join("")}</div>`;
 }
 function viewTickets(){
   const k = UI.tk, [a, b] = periodRange(k.per), q = k.q.trim().toLowerCase();
@@ -248,6 +344,7 @@ function viewTickets(){
     </section></div>`;
 }
 const kpi = (k, v, s = "", cls = "") => `<div class="kpi"><div class="k">${k}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+const DASH_SECS = [["prod", "Production"], ["temps", "Temps"], ["zones", "Zones"], ["jours", "Jours"]];
 function viewDash(){
   const k = UI.dash, [a, b] = periodRange(k.per, k.a, k.b), f = {a, b, zone: k.zone, tech: k.tech};
   const st = stats(f), days = byDay(f), nt = st.timed.length;
@@ -257,14 +354,13 @@ function viewDash(){
   const zs = zoneStats(f).filter(z => z.any || z.ok).sort((x, y) => y.ok - x.ok || y.ko - x.ko);
   const subs = subzoneStats(f).slice(0, 15);
   const perf = st.timed.slice().sort((x, y) => dur(y) - dur(x));
-  const color = s => ({ok: "linear-gradient(180deg,var(--ok),color-mix(in srgb,var(--ok) 55%,transparent))", warn: "linear-gradient(180deg,var(--warn),color-mix(in srgb,var(--warn) 55%,transparent))", ko: "var(--ko)", run: "linear-gradient(180deg,var(--wait),color-mix(in srgb,var(--wait) 55%,transparent))", off: "var(--glass-2)"}[s]);
-  return `<div class="stack">
-    <section class="card"><div class="filters">
-      ${periodSelect("d-per", k.per)}${zoneSelect("d-zone", k.zone)}
+  const color = s => ({ok: "linear-gradient(180deg,var(--ok),color-mix(in srgb,var(--ok) 55%,transparent))", warn: "linear-gradient(180deg,var(--warn),color-mix(in srgb,var(--warn) 55%,transparent))", ko: "var(--ko)", run: "linear-gradient(180deg,var(--wait),color-mix(in srgb,var(--wait) 55%,transparent))", off: "var(--track)"}[s]);
+  const filters = `<section class="card"><div class="filters">
+      <div style="flex-basis:100%">${periodSelect("d-per", k.per)}</div>${zoneSelect("d-zone", k.zone)}
       ${techs.length ? `<select id="d-tech" data-bind="d-tech" aria-label="Technicien"><option value="">Toute l'équipe</option>${techs.map(id => `<option value="${esc(id)}" ${k.tech === id ? "selected" : ""}>${esc(techName(id))}</option>`).join("")}</select>` : ""}
       ${k.per === "perso" ? `<input type="date" id="d-a" data-bind="d-a" value="${k.a || a}" aria-label="Du"><input type="date" id="d-b" data-bind="d-b" value="${k.b || b}" aria-label="Au">` : ""}
-    </div><p class="small muted" style="margin:10px 0 0">${esc(periodLabel(a, b))} · ${st.worked} jour${st.worked > 1 ? "s" : ""} travaillé${st.worked > 1 ? "s" : ""} à ce jour</p></section>
-
+    </div><p class="small muted" style="margin:10px 0 0">${esc(periodLabel(a, b))} · ${st.worked} jour${st.worked > 1 ? "s" : ""} travaillé${st.worked > 1 ? "s" : ""} à ce jour</p></section>`;
+  const prod = `
     <section class="card"><div class="card-head"><h2>Production</h2></div>
       <div class="grid4">
         ${kpi("Installations (OK)", st.ok.length, "", "c-ok")}
@@ -276,55 +372,61 @@ function viewDash(){
         ${kpi("En attente", st.attente.length, "", "c-wait")}
         ${kpi("Annulés", st.annule.length, "", "c-off")}
       </div>${k.zone || k.tech ? `<p class="small muted" style="margin:10px 0 0">L'objectif affiché est celui de toute l'équipe.</p>` : ""}</section>
-
     <section class="card"><div class="card-head"><h2>Installations par jour</h2><span class="small muted">${shown.length < days.length ? "31 derniers jours" : ""}</span></div>
-      ${shown.length ? `<div class="bars">${shown.map(r => `<div class="bar" title="${fmtD(r.d)} : ${r.ok} OK / objectif ${r.obj}"><div class="b" style="height:${(Math.max(r.ok, r.obj ? 0 : .12) / maxBar * 100).toFixed(1)}%;background:${color(r.state)}"></div>${r.obj ? `<div class="tgt" style="bottom:${(r.obj / maxBar * 100).toFixed(1)}%"></div>` : ""}</div>`).join("")}</div>
+      ${shown.length ? `<div class="bars">${shown.map((r, i) => `<div class="bar" title="${fmtD(r.d)} : ${r.ok} OK / objectif ${r.obj}"><div class="b" style="height:${(Math.max(r.ok, r.obj ? 0 : .12) / maxBar * 100).toFixed(1)}%;background:${color(r.state)};animation-delay:${Math.min(i * 14, 420)}ms"></div>${r.obj ? `<div class="tgt" style="bottom:${(r.obj / maxBar * 100).toFixed(1)}%"></div>` : ""}</div>`).join("")}</div>
         <div class="bars-x">${shown.map((r, i) => `<span>${i % step === 0 ? parseYmd(r.d).getDate() : ""}</span>`).join("")}</div>
-        <div class="legend"><span><i style="background:var(--ok)"></i>Objectif atteint</span><span><i style="background:var(--warn)"></i>Sous l'objectif</span><span><i style="background:var(--ko)"></i>Aucune</span><span><i style="background:var(--wait)"></i>En cours</span><span><i style="background:var(--gold);height:2px"></i>Objectif du jour</span></div>`
+        <div class="legend"><span><i style="background:var(--ok)"></i>Objectif atteint</span><span><i style="background:var(--warn)"></i>Sous l'objectif</span><span><i style="background:var(--ko)"></i>Aucune</span><span><i style="background:var(--wait)"></i>En cours</span><span><i style="background:var(--gold-fill);height:2px"></i>Objectif du jour</span></div>`
         : `<p class="muted">La période commence plus tard.</p>`}</section>
-
+    <section class="card"><div class="card-head"><h2>Difficultés</h2><span class="small muted">Un ticket compte une fois par type</span></div>
+      <div class="counters" style="margin-bottom:14px">${MAIN_DIFFS.map(d => { const n = st.diffs[d.k].length; return `<button class="counter ${n ? "hot" : ""}" type="button" data-act="diff-list" data-k="${d.k}" data-per="${k.per}"><span class="n num">${n}</span><span class="t">${esc(d.l)}</span></button>`; }).join("")}</div>
+      <div class="small muted">Autres : Mauvaise Box ${st.diffs.BOX.length} · Autre imprévu ${st.diffs.AUTRE.length} · Poteaux demandés ${st.poteaux}</div></section>
+    <section class="card"><div class="card-head"><h2>Points à traiter</h2></div>
+      <div class="alerts">${alerts(f).map(x => `<div class="alert ${x.n ? "on" : "off"}"><span>${esc(x.l)}</span><b>${x.n}</b></div>`).join("")}</div></section>`;
+  const temps = `
     <section class="card"><div class="card-head"><h2>Temps d'installation</h2><span class="small muted">${nt} installation${nt > 1 ? "s" : ""} avec heures</span></div>
       <div class="grid4" style="margin-bottom:14px">
-        ${kpi("Durée moyenne", fmtDur(st.avgDur), "", "sm num")}
+        ${kpi("Durée moyenne", fmtDur(st.avgDur), "", "sm mono")}
         ${kpi("Excellent", nt ? Math.round(pct(st.tiers.excellent, nt)) + "%" : "—", `${st.tiers.excellent} ticket${st.tiers.excellent > 1 ? "s" : ""}`, "c-ok")}
         ${kpi("Dans l'objectif", nt ? Math.round(pct(st.tiers.objectif, nt)) + "%" : "—", `${st.tiers.objectif} ticket${st.tiers.objectif > 1 ? "s" : ""}`, "c-gold")}
         ${kpi("Hors objectif", nt ? Math.round(pct(st.tiers.hors, nt)) + "%" : "—", `${st.tiers.hors} ticket${st.tiers.hors > 1 ? "s" : ""}`, "c-warn")}
       </div>
-      ${nt ? `<div class="stackbar" role="img" aria-label="Répartition des durées"><i style="width:${pct(st.tiers.excellent, nt)}%;background:var(--ok)"></i><i style="width:${pct(st.tiers.objectif, nt)}%;background:var(--gold)"></i><i style="width:${pct(st.tiers.hors, nt)}%;background:var(--warn)"></i></div>` : ""}
+      ${nt ? `<div class="stackbar" role="img" aria-label="Répartition des durées"><i style="width:${pct(st.tiers.excellent, nt)}%;background:var(--ok)"></i><i style="width:${pct(st.tiers.objectif, nt)}%;background:var(--gold-fill)"></i><i style="width:${pct(st.tiers.hors, nt)}%;background:var(--warn)"></i></div>` : `<p class="muted" style="margin:0">Aucune installation avec heures sur cette période.</p>`}
       ${st.noHours ? `<p class="small c-warn" style="margin:10px 0 0">${st.noHours} installation${st.noHours > 1 ? "s" : ""} sans heures : durée non comptée.</p>` : ""}</section>
-
     ${perf.length ? `<section class="card"><div class="card-head"><h2>Performance par ticket</h2><span class="small muted">Du plus long au plus court · traits = objectifs</span></div>
-      ${perf.slice(0, 25).map(perfMini).join("")}${perf.length > 25 ? `<p class="small muted" style="margin:10px 0 0">25 plus longs sur ${perf.length}.</p>` : ""}</section>` : ""}
-
-    <section class="card"><div class="card-head"><h2>Difficultés</h2><span class="small muted">Un ticket compte une fois par type</span></div>
-      <div class="counters" style="margin-bottom:14px">${MAIN_DIFFS.map(d => { const n = st.diffs[d.k].length; return `<button class="counter ${n ? "hot" : ""}" type="button" data-act="diff-list" data-k="${d.k}" data-per="${k.per}"><span class="n num">${n}</span><span class="t">${esc(d.l)}</span></button>`; }).join("")}</div>
-      <div class="small muted">Autres : Mauvaise Box ${st.diffs.BOX.length} · Autre imprévu ${st.diffs.AUTRE.length} · Poteaux demandés ${st.poteaux}</div></section>
-
-    <section class="card"><div class="card-head"><h2>Installations par zone</h2><span class="small muted">${zs.length} zone${zs.length > 1 ? "s" : ""} actives</span></div>
+      ${perf.slice(0, 25).map(perfMini).join("")}${perf.length > 25 ? `<p class="small muted" style="margin:10px 0 0">25 plus longs sur ${perf.length}.</p>` : ""}</section>` : ""}`;
+  const zon = `
+    <section class="card"><div class="card-head"><h2>Installations par zone</h2><span class="small muted">${zs.length} zone${zs.length > 1 ? "s" : ""} active${zs.length > 1 ? "s" : ""}</span></div>
       ${zs.length ? `<div class="tbl-wrap"><table><thead><tr><th>Zone</th><th class="n">OK</th><th class="n">KO</th><th class="n">Durée moy.</th><th class="n">Diff.</th><th>Évaluation</th></tr></thead><tbody>
-        ${zs.map(z => `<tr><td><b>${esc(z.z.code)}</b><div class="small muted">${esc(z.z.quartiers || "")}</div></td><td class="n">${z.ok}</td><td class="n">${z.ko}</td><td class="n">${fmtDur(z.avg)}</td><td class="n">${z.nd}</td><td>${z.hard ? `<span class="badge b-warn">Difficile</span>` : z.avg != null ? `<span class="badge b-ok">Dans la cible</span>` : ""}</td></tr>`).join("")}
+        ${zs.map(z => `<tr><td><b class="mono">${esc(z.z.code)}</b><div class="small muted">${esc(z.z.quartiers || "")}</div></td><td class="n">${z.ok}</td><td class="n">${z.ko}</td><td class="n mono">${fmtDur(z.avg)}</td><td class="n">${z.nd}</td><td>${z.hard ? `<span class="badge b-warn">Difficile</span>` : z.avg != null ? `<span class="badge b-ok">Dans la cible</span>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted">Aucun ticket sur la période.</p>`}</section>
-
     <section class="card"><div class="card-head"><h2>Sous-zones les plus difficiles</h2><span class="small muted">Classées par durée moyenne</span></div>
       ${subs.length ? `<div class="tbl-wrap"><table><thead><tr><th>Sous-zone</th><th class="n">OK</th><th class="n">Durée moy.</th><th class="n">Hors obj.</th><th class="n">KO</th><th class="n">Diff.</th></tr></thead><tbody>
-        ${subs.map(s => `<tr><td><b>${esc(s.label)}</b>${s.hard ? ` <span class="badge b-warn">Difficile</span>` : ""}</td><td class="n">${s.ok}</td><td class="n">${fmtDur(s.avg)}</td><td class="n">${s.timed ? Math.round(s.horsPct) + "%" : "—"}</td><td class="n">${s.ko}</td><td class="n">${s.nd}</td></tr>`).join("")}
-      </tbody></table></div><p class="small muted" style="margin:10px 0 0">Utile pour savoir quels tickets redemander au dispatch.</p>` : `<p class="muted">Renseignez la sous-zone à la saisie pour obtenir ce classement.</p>`}</section>
-
-    <section class="card"><div class="card-head"><h2>Points à traiter</h2></div>
-      <div class="alerts">${alerts(f).map(x => `<div class="alert ${x.n ? "on" : "off"}"><span>${esc(x.l)}</span><b>${x.n}</b></div>`).join("")}</div></section>
-
+        ${subs.map(s => `<tr><td><b>${esc(s.label)}</b>${s.hard ? ` <span class="badge b-warn">Difficile</span>` : ""}</td><td class="n">${s.ok}</td><td class="n mono">${fmtDur(s.avg)}</td><td class="n">${s.timed ? Math.round(s.horsPct) + "%" : "—"}</td><td class="n">${s.ko}</td><td class="n">${s.nd}</td></tr>`).join("")}
+      </tbody></table></div><p class="small muted" style="margin:10px 0 0">Utile pour savoir quels tickets redemander au dispatch.</p>` : `<p class="muted">Renseignez la sous-zone à la saisie pour obtenir ce classement.</p>`}</section>`;
+  const jours = `
     <section class="card"><div class="card-head"><h2>Jour par jour</h2></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th class="n">OK</th><th class="n">KO</th><th class="n">Obj.</th><th class="n">Écart</th><th class="n">Durée moy.</th><th>État</th></tr></thead><tbody>
-      ${[...days].reverse().map(r => `<tr class="day-${r.state}"><td><b>${fmtDShort(r.d)}</b><div class="small muted">${JOURS[dow(r.d)]}</div></td><td class="n">${r.ok}</td><td class="n">${r.ko}</td><td class="n">${r.obj}</td><td class="n">${r.obj ? (r.ok - r.obj > 0 ? "+" : "") + (r.ok - r.obj) : "—"}</td><td class="n">${fmtDur(r.avg)}</td><td class="small">${r.obj ? DAY_STATE[r.state] : esc(r.info.type)}</td></tr>`).join("")}
-      </tbody></table></div></section>
-  </div>`;
+      ${[...days].reverse().map(r => `<tr class="day-${r.state}"><td><b>${fmtDShort(r.d)}</b><div class="small muted">${JOURS[dow(r.d)]}</div></td><td class="n">${r.ok}</td><td class="n">${r.ko}</td><td class="n">${r.obj}</td><td class="n">${r.obj ? (r.ok - r.obj > 0 ? "+" : "") + (r.ok - r.obj) : "—"}</td><td class="n mono">${fmtDur(r.avg)}</td><td class="small">${r.obj ? DAY_STATE[r.state] : esc(r.info.type)}</td></tr>`).join("")}
+      </tbody></table></div></section>`;
+  const body = {prod, temps, zones: zon, jours}[k.sec] || prod;
+  return `<div class="stack">${tabsHtml("dsec", DASH_SECS, k.sec || "prod")}${filters}${body}</div>`;
+}
+function teamSection(f){
+  const ids = memberIds(), rows = ids.map(id => { const st = stats({a: f.a, b: f.b, zone: f.zone, tech: id}); const mine = data().filter(t => t.techId === id && t.date >= f.a && t.date <= f.b);
+    return {id, ok: st.ok.length, ko: st.ko.length, avg: st.avgDur, nd: st.timed.length, last: Math.max(0, ...mine.map(t => t.updatedAt || t.createdAt || 0)), n: mine.length}; })
+    .filter(r => r.n).sort((x, y) => y.ok - x.ok);
+  const feed = data().filter(t => t.date >= f.a && t.date <= f.b && (!f.zone || t.zone === f.zone)).sort((x, y) => (y.updatedAt || y.createdAt || 0) - (x.updatedAt || x.createdAt || 0)).slice(0, 12);
+  return `<section class="card"><div class="card-head"><h2>Actions de l'équipe</h2><span class="small muted">${esc(periodLabel(f.a, f.b))}</span></div>
+    ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Technicien</th><th class="n">OK</th><th class="n">KO</th><th class="n">Durée moy.</th><th>Dernière action</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td><b>${esc(techName(r.id))}</b></td><td class="n">${r.ok}</td><td class="n">${r.ko}</td><td class="n mono">${fmtDur(r.avg)}</td><td class="small">${r.last ? fmtTs(r.last) : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Aucune action sur la période.</p>`}</section>
+    ${feed.length ? `<section class="card"><div class="card-head"><h2>Activité récente</h2></div><div class="list">${feed.map(t => { const s = STATUTS[t.statut] || STATUTS.ATTENTE; return `<button class="row" type="button" data-act="open" data-id="${t.id}"><span class="dot ${s.c}"></span><span class="main"><span class="t1">${esc(techName(t.techId))} · <span class="mono">${esc(t.numero)}</span></span><span class="t2">${esc(szLabel(t.zone, t.sousZone))} · ${esc(s.s)} · ${fmtTs(t.updatedAt || t.createdAt)}</span></span><span class="side">${dur(t) != null ? `<span class="mono">${fmtDur(dur(t))}</span>` : ""}</span></button>`; }).join("")}</div></section>` : ""}`;
 }
 function viewZones(){
   const zl = zones(), [a, b] = periodRange("mois"), counted = countedOk();
   const month = data().filter(t => t.date >= a && t.date <= b);
   const bySec = {}; zl.forEach(z => { (bySec[z.secteur] = bySec[z.secteur] || []).push(z); });
   return `<div class="stack">
-    <section class="card"><div class="card-head"><div><h2>${zl.filter(z => z.actif !== false).length} zones actives</h2><p class="small muted" style="margin:4px 0 0">Touchez une zone pour voir et nommer ses sous-zones. Chiffres du mois de travail.</p></div>
+    <section class="card"><div class="card-head" style="margin:0"><div><button class="link" type="button" data-tab="menu" style="padding:0;min-height:32px">‹ Menu</button><h2>${zl.filter(z => z.actif !== false).length} zones actives</h2><p class="small muted" style="margin:4px 0 0">Touchez une zone pour voir et nommer ses sous-zones. Chiffres du mois de travail.</p></div>
       ${canZones() ? `<button class="btn btn-violet btn-sm" type="button" data-act="zone-new">+ Zone</button>` : ""}</div></section>
     <section class="card">${Object.entries(bySec).map(([sec, list]) => `<div class="sector"><h3>${esc(sec)}</h3>
       ${list.map(z => {
@@ -336,7 +438,7 @@ function viewZones(){
           <span style="min-width:0"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(z.quartiers || "")}</span><span class="small muted">${subs.length} sous-zone${subs.length > 1 ? "s" : ""}${z.actif === false ? " · désactivée" : ""}</span></span>
           <span class="small num" style="text-align:right"><span class="c-ok">${ok} OK</span><br><span class="c-ko">${ko} KO</span></span></button>
           ${open ? `<div class="sub">
-            ${subs.length ? subs.map(s => `<div class="sz"><span><b>${esc(z.code)}/${esc(s.code)}</b> ${esc(s.nom || "")}</span><span class="small muted num">${month.filter(t => t.zone === z.code && t.sousZone === s.code).length} ce mois${isChef() && !VIEW.demo ? ` · <button class="link" type="button" data-act="sz-edit" data-id="${s.id}">Renommer</button>` : ""}</span></div>`).join("") : `<p class="small muted" style="margin:0">Aucune sous-zone. Ajoutez-en une ici ou depuis la saisie d'un ticket.</p>`}
+            ${subs.length ? subs.map(s => `<div class="sz"><span><b class="mono">${esc(z.code)}/${esc(s.code)}</b> ${esc(s.nom || "")}</span><span class="small muted num">${month.filter(t => t.zone === z.code && t.sousZone === s.code).length} ce mois${isChef() && !VIEW.demo ? ` · <button class="link" type="button" data-act="sz-edit" data-id="${s.id}">Renommer</button>` : ""}</span></div>`).join("") : `<p class="small muted" style="margin:0">Aucune sous-zone. Ajoutez-en une ici ou depuis la saisie d'un ticket.</p>`}
             <div class="btn-row">${isMember() && !VIEW.demo ? `<button class="btn btn-ghost btn-sm" type="button" data-act="sz-new" data-zone="${esc(z.code)}">+ Sous-zone</button>` : ""}${canZones() ? `<button class="btn btn-ghost btn-sm" type="button" data-act="zone-edit" data-id="${z.id}">Modifier la zone</button>` : ""}</div>
           </div>` : ""}</div>`;
       }).join("")}</div>`).join("")}</section></div>`;
@@ -344,14 +446,21 @@ function viewZones(){
 function viewMenu(){
   const p = S.profile || {}, reps = [...DB.reports].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)), st = settings();
   const theme = (() => { try { return localStorage.getItem("mct:theme") || "dark"; } catch (e) { return "dark"; } })();
-  const nPending = Object.values(DB.users).filter(u => u.role === "attente").length;
+  const row = (act, color, t1, t2) => `<button class="row" type="button" ${act}><span class="dot" style="background:${color}"></span><span class="main"><span class="t1">${t1}</span><span class="t2">${t2}</span></span><span class="side" aria-hidden="true">›</span></button>`;
   return `<div class="stack">
     <section class="card" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
-      <div class="avatar" style="width:52px;height:52px;font-size:18px;display:grid;place-items:center">${esc((p.nom || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase())}</div>
-      <div style="flex:1 1 160px;min-width:0"><b>${esc(p.nom || "")}</b><div class="small muted">${esc(ROLES[p.role] || "")}${S.user && S.user.email ? " · " + esc(S.user.email) : ""}</div></div>
+      <div class="avatar" style="width:56px;height:56px;font-size:19px;display:grid;place-items:center">${esc(initials(p.nom || "?"))}</div>
+      <div style="flex:1 1 160px;min-width:0"><b style="font-family:var(--font-d);font-size:18px">${esc(p.nom || "")}</b><div class="small muted" style="overflow-wrap:anywhere">${esc(ROLES[p.role] || "")}${S.user && S.user.email ? " · " + esc(S.user.email) : ""}</div></div>
       ${S.mode === "firebase" ? `<button class="btn btn-ghost btn-sm" type="button" data-act="logout">Se déconnecter</button>` : ""}
     </section>
     ${installCard()}
+    <section class="card"><div class="card-head"><h2>Organisation</h2></div><div class="list">
+      ${row('data-tab="zones"', "var(--violet)", "Zones et sous-zones", `${zones().filter(z => z.actif !== false).length} zones actives`)}
+      ${row('data-act="set-general"', "var(--violet)", "Objectif et calendrier", `${st.objectifJour} par jour · mois du ${st.jourDebutMois} au ${st.jourDebutMois - 1} · samedis ${+st.rythmeSamedi === 1 ? "tous travaillés" : "1 sur " + st.rythmeSamedi}`)}
+      ${row('data-act="set-durees"', "var(--gold-fill)", "Objectifs de durée", `${st.objectifsDuree.length} objectif${st.objectifsDuree.length > 1 ? "s" : ""} · par type de ticket et par zone`)}
+      ${row('data-act="set-types"', "var(--wait)", "Types de ticket", esc(st.types.join(", ")))}
+      ${row('data-act="set-exc"', "var(--warn)", "Jours fériés et congés", `${st.exceptions.length} jour${st.exceptions.length > 1 ? "s" : ""} déclaré${st.exceptions.length > 1 ? "s" : ""}`)}
+    </div>${isAdmin() ? "" : `<p class="small muted" style="margin:8px 0 0">Les réglages sont en lecture seule : seul un administrateur les modifie.</p>`}</section>
     <section class="card"><div class="card-head"><h2>Rapport global PDF</h2></div>
       <div class="filters">${periodSelect("r-per", UI.rep.per)}${zoneSelect("r-zone", UI.rep.zone)}
       ${UI.rep.per === "perso" ? `<input type="date" id="r-a" data-bind="r-a" value="${UI.rep.a || today()}" aria-label="Du"><input type="date" id="r-b" data-bind="r-b" value="${UI.rep.b || today()}" aria-label="Au">` : ""}</div>
@@ -363,31 +472,96 @@ function viewMenu(){
     <section class="card"><div class="card-head"><h2>Export des tickets</h2></div>
       <div class="filters">${periodSelect("x-per", UI.xper, true)}</div>
       <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" type="button" data-act="export-csv">Exporter en CSV (Excel)</button></div></section>
-    ${isAdmin() && S.mode === "firebase" ? `<section class="card"><div class="card-head"><h2>Équipe</h2>${nPending ? `<span class="badge b-gold">${nPending} en attente</span>` : ""}</div>
-      <button class="row" type="button" data-act="users"><span class="dot" style="background:var(--violet)"></span><span class="main"><span class="t1">Comptes et rôles</span><span class="t2">${Object.keys(DB.users).length} compte${Object.keys(DB.users).length > 1 ? "s" : ""} · valider les nouveaux comptes</span></span><span class="side">›</span></button></section>` : ""}
-    <section class="card"><div class="card-head"><h2>Réglages</h2>${isAdmin() ? "" : `<span class="badge b-off">Lecture seule</span>`}</div>
-      <div class="list">
-        <button class="row" type="button" data-act="set-general"><span class="dot" style="background:var(--violet)"></span><span class="main"><span class="t1">Objectif et calendrier</span><span class="t2">${st.objectifJour} par jour · mois du ${st.jourDebutMois} au ${st.jourDebutMois - 1} · samedis ${+st.rythmeSamedi === 1 ? "tous travaillés" : "1 sur " + st.rythmeSamedi}</span></span><span class="side">›</span></button>
-        <button class="row" type="button" data-act="set-durees"><span class="dot" style="background:var(--gold)"></span><span class="main"><span class="t1">Objectifs de durée</span><span class="t2">${st.objectifsDuree.length} objectif${st.objectifsDuree.length > 1 ? "s" : ""} · par type de ticket et par zone</span></span><span class="side">›</span></button>
-        <button class="row" type="button" data-act="set-types"><span class="dot" style="background:var(--wait)"></span><span class="main"><span class="t1">Types de ticket</span><span class="t2">${esc(st.types.join(", "))}</span></span><span class="side">›</span></button>
-        <button class="row" type="button" data-act="set-exc"><span class="dot" style="background:var(--warn)"></span><span class="main"><span class="t1">Jours fériés et congés</span><span class="t2">${st.exceptions.length} jour${st.exceptions.length > 1 ? "s" : ""} déclaré${st.exceptions.length > 1 ? "s" : ""}</span></span><span class="side">›</span></button>
-      </div></section>
     <section class="card"><div class="card-head"><h2>Apparence</h2></div>
       <div class="seg" role="group" aria-label="Thème">${[["dark", "Sombre"], ["light", "Clair"], ["auto", "Automatique"]].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" aria-pressed="${theme === v}">${l}</button>`).join("")}</div></section>
     <section class="card"><div class="card-head"><h2>Données</h2></div>
       <p class="small muted" style="margin:0 0 12px">${S.mode === "firebase" ? "Les tickets sont enregistrés dans Firebase et partagés avec l'équipe. Sans réseau, la saisie est gardée sur le téléphone puis envoyée au retour de la connexion." : "Firebase n'est pas configuré : les tickets restent sur ce téléphone. Suivez le guide README pour activer le partage."}</p>
       <div class="btn-row">${VIEW.demo ? `<button class="btn btn-ghost" type="button" data-act="demo-off">Quitter le mode exemple</button>` : `<button class="btn btn-ghost" type="button" data-act="demo-on">Voir avec des exemples</button>`}</div></section>
-    <p class="small muted" style="text-align:center;margin:0">Mon Compteur de Ticket · KBOWD Group · version 1.0</p>
+    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 2.0</p>
   </div>`;
 }
 
+/* ================= Équipe : consignes, classement, activité, accès ================= */
+function viewTeam(){
+  const tabs = [["consignes", "Consignes"], ["classement", "Classement"]];
+  if (isChef()) tabs.push(["activite", "Activité"]);
+  if (isAdmin()) tabs.push(["acces", "Accès"]);
+  if (!tabs.some(x => x[0] === UI.team)) UI.team = "consignes";
+  const badges = {consignes: VIEW.demo ? 0 : pendingConsignes().length, acces: isAdmin() && !VIEW.demo ? Object.values(DB.users).filter(u => u.role === "attente").length : 0};
+  const [a, b] = periodRange("mois");
+  const body = {consignes: consignesBody, classement: classementBody, activite: () => teamSection({a, b, zone: "", tech: ""}), acces: accesBody}[UI.team]();
+  return `<div class="stack">${tabsHtml("tsec", tabs, UI.team, badges)}${body}</div>`;
+}
+function consignesBody(){
+  if (VIEW.demo) return `<section class="card"><p class="muted" style="margin:0">Quittez le mode exemple pour utiliser les consignes.</p></section>`;
+  const all = [...DB.consignes].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+  const list = isChef() ? all : all.filter(forMe);
+  return `${isChef() ? `<button class="btn btn-primary btn-block" type="button" data-act="consigne-new">Nouvelle consigne</button>` : ""}
+    <section class="card">${list.length ? `<div class="list">${list.map(c => { const s = cState(c), rec = recipients(c), done = rec.filter(u => c.suivi && c.suivi[u] && c.suivi[u].fait).length, lu = rec.filter(u => c.suivi && c.suivi[u] && c.suivi[u].lu).length, mine = forMe(c), fait = mine && myState(c).fait;
+      return `<button class="row" type="button" data-act="consigne-open" data-id="${c.id}"><span class="dot" style="background:${fait ? "var(--ok)" : s.late ? "var(--ko)" : "var(--gold-fill)"}"></span><span class="main"><span class="t1">${esc(c.titre)}</span><span class="t2">${isChef() ? `${done}/${rec.length} fait · ${lu}/${rec.length} lu · ` : ""}${fait ? "Fait" : esc(s.label)}</span></span><span class="side" aria-hidden="true">›</span></button>`; }).join("")}</div>`
+      : `<div class="empty"><h3>Aucune consigne</h3><p class="muted">${isChef() ? "Donnez une consigne à un technicien ou à toute l'équipe." : "Rien à faire pour le moment."}</p></div>`}</section>`;
+}
+function classementBody(){
+  const [a, b] = periodRange("mois"), rk = ranking();
+  if (!rk.length) return `<section class="card"><div class="empty"><h3>Pas encore de données</h3><p class="muted">Le classement apparaît dès les premiers tickets du mois.</p></div></section>`;
+  const top = rk.slice(0, 3), order = top.length === 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0], hts = [56, 44, 34];
+  return `<section class="card"><div class="card-head"><h2>Classement du mois</h2><span class="small muted">${esc(periodLabel(a, b))}</span></div>
+      <div class="podium" style="grid-template-columns:repeat(${order.length},minmax(0,1fr))">${order.map(i => { const r = top[i]; return `<div class="pd r${i + 1}"><span class="pd-av">${esc(initials(techName(r.uid)))}</span><span class="pd-n">${esc(techName(r.uid))}</span><div class="pd-bar" style="height:${hts[i]}%;--i:${i}"><b class="num" data-count="${Math.round(r.total)}">${Math.round(r.total)}</b></div></div>`; }).join("")}</div></section>
+    <section class="card"><div class="list">${rk.map((r, i) => `<${isChef() ? "button" : "div"} class="row" ${isChef() ? `type="button" data-act="note-open" data-id="${esc(r.uid)}"` : `style="cursor:default"`}><span class="rank${i < 3 ? " r" + (i + 1) : ""}">${i + 1}</span><span class="main"><span class="t1">${esc(techName(r.uid))}</span>
+      <span class="t2">${r.okn} OK · ${r.cible != null ? Math.round(r.cible) + " % cible" : "pas de durées"} · ${r.real != null ? Math.round(r.real) + " % objectif" : ""}${r.app != null ? " · appréciation " + r.app + "/10" : ""}</span>
+      <span class="mb" style="margin-top:6px"><i style="width:${Math.min(100, r.total)}%;background:linear-gradient(90deg,var(--violet-2),var(--gold-fill))"></i></span></span><span class="side"><b class="num" style="font-family:var(--font-d);font-size:20px;color:var(--ink)">${Math.round(r.total)}</b></span></${isChef() ? "button" : "div"}>`).join("")}</div>
+      <p class="small muted" style="margin:12px 0 0">Score = 70 % automatique (objectif tenu 50 %, durées dans la cible 30 %, taux de réussite 20 %) + 30 % appréciation du responsable${rk.some(r => r.app != null) ? "" : " (pas encore donnée : le score est alors 100 % automatique)"}.${isChef() ? " Touchez un technicien pour lui donner son appréciation." : ""}</p></section>`;
+}
+/* Accès : l'administrateur saisit les adresses Google autorisées. */
+function accessData(){
+  const byMail = new Map();
+  Object.values(DB.users).forEach(u => { const m = String(u.email || "").toLowerCase(); byMail.set(m || u.uid, {u, mail: m, inv: null}); });
+  (DB.invitations || []).forEach(v => { const m = String(v.email || v.id).toLowerCase(); const e = byMail.get(m); if (e) e.inv = v; else byMail.set(m, {u: null, mail: m, inv: v}); });
+  const rows = [...byMail.values()];
+  return {
+    active: rows.filter(r => r.u && r.u.role !== "attente").sort((x, y) => String(x.u.nom).localeCompare(String(y.u.nom), "fr")),
+    invited: rows.filter(r => !r.u && r.inv),
+    requests: rows.filter(r => r.u && r.u.role === "attente"),
+  };
+}
+const roleOptions = (cur, withWait) => Object.entries(ROLES).filter(([k]) => withWait || k !== "attente").map(([k, l]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${l}</option>`).join("");
+function accesBody(){
+  if (VIEW.demo) return `<section class="card"><p class="muted" style="margin:0">Quittez le mode exemple pour gérer les accès.</p></section>`;
+  const d = accessData();
+  return `<section class="card"><div class="card-head"><h2>Autoriser des adresses</h2></div>
+      <p class="small muted" style="margin:0 0 12px">Saisissez les adresses Google (Gmail ou autre compte Google) des personnes à autoriser. À leur première connexion, elles entrent directement avec le rôle choisi.</p>
+      <div class="stack" style="gap:12px">
+        <label class="field"><span>Adresses e-mail <small>(une par ligne ou séparées par une virgule)</small></span><textarea id="inv-mail" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="prenom.nom@gmail.com"></textarea></label>
+        <label class="field"><span>Rôle</span><select id="inv-role"><option value="technicien">Technicien</option><option value="chef">Chef d'équipe</option><option value="admin">Administrateur</option></select></label>
+        <div class="err" id="inv-err" role="alert"></div>
+        <div class="btn-row"><button class="btn btn-primary" type="button" data-act="invite">Autoriser</button><button class="btn btn-ghost" type="button" data-act="share">Envoyer le lien</button></div>
+      </div></section>
+    ${d.requests.length ? `<section class="card"><div class="card-head"><h2>Demandes d'accès</h2><span class="badge b-gold">${d.requests.length}</span></div>
+      <p class="small muted" style="margin:0 0 8px">Ces personnes se sont connectées sans être autorisées. Acceptez-les ou ignorez-les.</p>
+      <div class="list">${d.requests.map(r => `<div class="row acc req"><span class="main"><span class="t1">${esc(r.u.nom || "Sans nom")}</span><span class="t2">${esc(r.u.email || "")}</span></span>
+        <span class="acc-ctl"><select data-grant="${esc(r.u.uid)}" aria-label="Rôle de ${esc(r.u.nom || "")}">${roleOptions(r.inv ? r.inv.role : "technicien", false)}</select><button class="btn btn-primary btn-sm" type="button" data-act="grant" data-id="${esc(r.u.uid)}">Accepter</button></span></div>`).join("")}</div></section>` : ""}
+    ${d.invited.length ? `<section class="card"><div class="card-head"><h2>Autorisées, pas encore connectées</h2><span class="badge b-off">${d.invited.length}</span></div>
+      <div class="list">${d.invited.map(r => `<div class="row acc"><span class="dot" style="background:var(--warn)"></span><span class="main"><span class="t1">${esc(r.mail)}</span><span class="t2">N'a pas encore ouvert l'application</span></span>
+        <span class="acc-ctl"><select data-act="inv-role" data-mail="${esc(r.mail)}" aria-label="Rôle de ${esc(r.mail)}">${roleOptions(r.inv.role, false)}</select><button class="link" type="button" data-act="revoke" data-id="" data-mail="${esc(r.mail)}" style="color:var(--ko)" aria-label="Retirer ${esc(r.mail)}">Retirer</button></span></div>`).join("")}</div></section>` : ""}
+    <section class="card"><div class="card-head"><h2>Comptes actifs</h2><span class="badge b-ok">${d.active.length}</span></div>
+      <p class="small muted" style="margin:0 0 8px">Technicien : saisit ses tickets. Chef d'équipe : modifie tous les tickets, gère les zones, donne les consignes et les notes. Administrateur : tout, plus les réglages et les accès.</p>
+      <div class="list">${d.active.length ? d.active.map(r => `<div class="row acc"><span class="dot ok"></span><span class="main"><span class="t1">${esc(r.u.nom || "Sans nom")}${r.u.uid === myId() ? " (vous)" : ""}</span><span class="t2">${esc(r.u.email || "")}</span></span>
+        <span class="acc-ctl"><select data-act="user-role" data-id="${esc(r.u.uid)}" aria-label="Rôle de ${esc(r.u.nom || "")}" ${r.u.uid === myId() ? "disabled" : ""}>${roleOptions(r.u.role, false)}</select>${r.u.uid === myId() ? "" : `<button class="link" type="button" data-act="revoke" data-id="${esc(r.u.uid)}" data-mail="${esc(r.mail)}" style="color:var(--ko)" aria-label="Retirer l'accès de ${esc(r.u.nom || r.mail)}">Retirer</button>`}</span></div>`).join("") : `<p class="muted" style="margin:0">Aucun compte actif.</p>`}</div></section>`;
+}
+
 /* ================= Feuilles ================= */
-function openSheet(s){ UI.sheet = s; renderSheet(); }
-function closeSheet(){ UI.sheet = null; $("#sheetRoot").innerHTML = ""; document.body.style.overflow = ""; }
+function openSheet(s){ UI.sheet = s; UI.sheetNew = true; renderSheet(); }
+let closeT = null;
+// La sortie est plus rapide que l'entrée (140 ms contre 340 ms).
+function closeSheet(){
+  UI.sheet = null; document.body.style.overflow = "";
+  const root = $("#sheetRoot"), bg = root.firstElementChild; if (!bg) return;
+  bg.classList.add("out"); clearTimeout(closeT); closeT = setTimeout(() => { if (!UI.sheet) root.innerHTML = ""; }, 140);
+}
 function renderSheet(){
-  const s = UI.sheet; if (!s) return;
-  const root = $("#sheetRoot"), keep = root.querySelector(".sheet")?.scrollTop || 0;
-  root.innerHTML = `<div class="sheet-bg" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(s.title)}">
+  const s = UI.sheet; if (!s) return; clearTimeout(closeT);
+  const root = $("#sheetRoot"), keep = root.querySelector(".sheet")?.scrollTop || 0, anim = UI.sheetNew; UI.sheetNew = false;
+  root.innerHTML = `<div class="sheet-bg${anim ? " anim" : ""}" data-act="sheet-bg"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(s.title)}">
     <div class="sheet-head"><h2>${esc(s.title)}</h2><button class="x" type="button" data-act="close" aria-label="Fermer">×</button></div>${s.body()}</div></div>`;
   document.body.style.overflow = "hidden";
   root.querySelector(".sheet").scrollTop = keep;
@@ -570,14 +744,49 @@ function subzoneForm(zone, s){
     })});
 }
 
-/* ----- Équipe (admin) ----- */
-function usersSheet(){
-  openSheet({title: "Comptes et rôles", refresh: true, body: () => {
-    const list = Object.values(DB.users).sort((a, b) => (a.role === "attente" ? 0 : 1) - (b.role === "attente" ? 0 : 1) || String(a.nom).localeCompare(String(b.nom), "fr"));
-    return `<div class="stack"><p class="small muted" style="margin:0">Technicien : saisit ses tickets. Chef d'équipe : modifie tous les tickets et gère les zones. Administrateur : réglages et comptes.</p>
-      <div class="list">${list.map(u => `<div class="row" style="grid-template-columns:1fr auto;cursor:default"><span class="main"><span class="t1">${esc(u.nom || "Sans nom")}${u.uid === myId() ? " (vous)" : ""}</span><span class="t2">${esc(u.email || "")}</span></span>
-        <select data-act="user-role" data-id="${esc(u.uid)}" aria-label="Rôle de ${esc(u.nom || "")}" style="width:auto;min-height:38px" ${u.uid === myId() ? "disabled" : ""}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${k === "attente" ? "En attente" : l}</option>`).join("")}</select></div>`).join("")}</div></div>`;
-  }});
+/* ----- Consignes ----- */
+const seenCons = new Set();
+function consigneOpen(id){
+  const sheet = {title: "Consigne", refresh: true, body: () => {
+    const c = DB.consignes.find(x => x.id === id); if (!c) return `<p class="muted">Cette consigne n'existe plus.</p>`;
+    const s = cState(c), mine = forMe(c), st = myState(c), rec = recipients(c);
+    return `<div class="stack"><div style="display:flex;gap:8px;flex-wrap:wrap"><span class="badge ${s.late ? "b-ko" : "b-gold"}">${esc(s.label)}</span>${st.fait ? `<span class="badge b-ok">Fait</span>` : ""}</div>
+      <h3 style="font-size:19px">${esc(c.titre)}</h3>${c.detail ? `<p style="margin:0;white-space:pre-wrap">${esc(c.detail)}</p>` : ""}
+      <dl class="kv"><dt>Donnée par</dt><dd>${esc(techName(c.authorId))}</dd><dt>Pour</dt><dd>${c.pour === "all" ? "Toute l'équipe" : esc(techName(c.pour))}</dd><dt>Date</dt><dd>${fmtTs(c.createdAt)}</dd></dl>
+      ${mine ? `<button class="btn ${st.fait ? "btn-ghost" : "btn-primary"} btn-block" type="button" data-act="consigne-done" data-id="${c.id}" data-v="${st.fait ? "0" : "1"}">${st.fait ? "Annuler « fait »" : "Marquer comme fait"}</button>` : ""}
+      ${isChef() ? `<div><div class="eyebrow" style="margin-bottom:6px">Suivi</div><div class="list">${rec.map(u => { const x = (c.suivi && c.suivi[u]) || {}; return `<div class="row" style="grid-template-columns:1fr auto;cursor:default"><span class="main"><span class="t1">${esc(techName(u))}</span><span class="t2">${x.fait ? "Fait le " + fmtTs(x.fait) : x.lu ? "Lu le " + fmtTs(x.lu) : "Pas encore lu"}</span></span><span class="badge ${x.fait ? "b-ok" : x.lu ? "b-gold" : "b-off"}">${x.fait ? "Fait" : x.lu ? "Lu" : "Non lu"}</span></div>`; }).join("")}</div></div>
+        <button class="btn btn-danger" type="button" data-act="consigne-del" data-id="${c.id}">Supprimer la consigne</button>` : ""}</div>`;
+  }, after: () => {
+    const c = DB.consignes.find(x => x.id === id);
+    if (c && forMe(c) && !myState(c).lu && !seenCons.has(id)){ seenCons.add(id); S.store.patch("consignes", id, {["suivi." + myId() + ".lu"]: Date.now()}).catch(writeErr); }
+  }};
+  openSheet(sheet);
+}
+function consigneForm(){
+  const people = Object.values(DB.users).filter(u => ["technicien", "chef", "admin"].includes(u.role) && u.uid !== myId());
+  openSheet({title: "Nouvelle consigne", body: () => `<form id="cform" class="stack" novalidate>
+    <label class="field"><span>Titre *</span><input type="text" id="c-titre" name="titre" placeholder="ex. Vérifier les ONT avant départ" autocomplete="off"></label>
+    <label class="field"><span>Détail</span><textarea id="c-detail" name="detail"></textarea></label>
+    <div class="form-grid"><label class="field"><span>Pour</span><select id="c-pour" name="pour"><option value="all">Toute l'équipe</option>${people.map(u => `<option value="${esc(u.uid)}">${esc(u.nom || u.email)}</option>`).join("")}</select></label>
+    <label class="field"><span>Échéance</span><input type="date" id="c-ech" name="echeance" min="${today()}"></label></div>
+    <div class="err" id="c-err" role="alert"></div><button class="btn btn-primary btn-block" type="submit">Envoyer la consigne</button></form>`,
+    after: root => { const f = root.querySelector("#cform"); if (f && !f.dataset.b){ f.dataset.b = 1; f.addEventListener("submit", e => { e.preventDefault();
+      const err = f.querySelector("#c-err"); if (!f.titre.value.trim()) return fail(err, "Saisissez un titre.", f.titre);
+      const c = {id: uid("c"), titre: f.titre.value.trim(), detail: f.detail.value.trim(), pour: f.pour.value, echeance: f.echeance.value || "", authorId: myId(), createdAt: Date.now(), suivi: {}};
+      if (put("consignes", c)){ toast("Consigne envoyée."); closeSheet(); } }); } }});
+}
+
+/* ----- Notes ----- */
+function noteForm(uidT){
+  const [a] = periodRange("mois"), cur = DB.notes.find(n => n.id === uidT + "_" + a) || {};
+  openSheet({title: "Appréciation · " + techName(uidT), body: () => `<form id="nform" class="stack" novalidate>
+    <label class="field"><span>Note sur 10</span><input type="number" id="n-app" name="app" min="0" max="10" step="0.5" value="${cur.appreciation ?? ""}" inputmode="decimal"><small>Comportement, rigueur, respect des consignes. Laissez vide pour retirer l'appréciation.</small></label>
+    <label class="field"><span>Commentaire</span><textarea id="n-com" name="com">${esc(cur.commentaire || "")}</textarea></label>
+    <div class="err" id="n-err" role="alert"></div><button class="btn btn-primary btn-block" type="submit">Enregistrer</button></form>`,
+    after: root => { const f = root.querySelector("#nform"); if (f && !f.dataset.b){ f.dataset.b = 1; f.addEventListener("submit", e => { e.preventDefault();
+      const v = f.app.value === "" ? null : +f.app.value, err = f.querySelector("#n-err");
+      if (v != null && !(v >= 0 && v <= 10)) return fail(err, "La note doit être entre 0 et 10.", f.app);
+      if (put("notes", {id: uidT + "_" + a, techId: uidT, mois: a, appreciation: v, commentaire: f.com.value.trim(), by: myId(), updatedAt: Date.now()})){ toast("Appréciation enregistrée."); closeSheet(); } }); } }});
 }
 
 /* ----- Réglages ----- */
@@ -680,8 +889,8 @@ async function exportCsv(){
 
 /* ================= Interactions ================= */
 let toastT = null;
-function toast(m){ const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3800); }
-function goTab(v){ UI.tab = v; rememberUI(); closeSheet(); render(); window.scrollTo(0, 0); }
+function toast(m){ const t = $("#toast"); t.textContent = m; t.hidden = false; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3800); }
+function goTab(v){ UI.tab = v; UI.enter = true; rememberUI(); closeSheet(); render(); window.scrollTo(0, 0); }
 function setDemo(on){ VIEW.demo = on; if (on && !VIEW.demoTickets.length) VIEW.demoTickets = makeDemo(); invalidate(); closeSheet(); render(); }
 function applyTheme(v){ try { localStorage.setItem("mct:theme", v); } catch (e) {} if (v === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v); render(); }
 
@@ -694,7 +903,9 @@ document.addEventListener("click", async e => {
     case "sheet-bg": if (e.target === el) closeSheet(); break;
     case "close": closeSheet(); break;
     case "tab": goTab(el.dataset.v); break;
-    case "scope": UI.homeScope = el.dataset.v; rememberUI(); render(); break;
+    case "scope": UI.homeScope = el.dataset.v; UI.enter = true; rememberUI(); render(); break;
+    case "tsec": UI.team = el.dataset.v; UI.enter = true; render(); break;
+    case "dsec": UI.dash.sec = el.dataset.v; UI.enter = true; render(); break;
     case "new-ticket": ticketForm(null); break;
     case "open": openTicket(id); break;
     case "edit": { const t = data().find(x => x.id === id); if (t && canEditTicket(t)) ticketForm(t); break; }
@@ -708,7 +919,35 @@ document.addEventListener("click", async e => {
     case "zone-edit": { const z = zones().find(x => x.id === id); if (z && canZones()) zoneForm(z); break; }
     case "sz-new": subzoneForm(el.dataset.zone, null); break;
     case "sz-edit": { const sz = DB.subzones.find(x => x.id === id); if (sz) subzoneForm(sz.zone, sz); break; }
-    case "users": usersSheet(); break;
+    case "consignes": UI.team = "consignes"; goTab("team"); break;
+    case "consigne-new": if (isChef()) consigneForm(); break;
+    case "consigne-open": consigneOpen(id); break;
+    case "consigne-done": S.store.patch("consignes", id, {["suivi." + myId() + ".fait"]: el.dataset.v === "1" ? Date.now() : null}).catch(writeErr); break;
+    case "consigne-del": confirmSheet("Supprimer cette consigne ?", "Elle disparaîtra pour toute l'équipe.", "Supprimer", () => { del("consignes", id); toast("Consigne supprimée."); closeSheet(); }); break;
+    case "classement": UI.team = "classement"; goTab("team"); break;
+    case "note-open": if (isChef()) noteForm(id); break;
+    case "invite": { const err = $("#inv-err"); if (!isAdmin()) return fail(err, "Seuls les administrateurs autorisent des adresses.");
+      const r = $("#inv-role").value, raw = $("#inv-mail").value.split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+      if (!raw.length) return fail(err, "Saisissez au moins une adresse e-mail.", $("#inv-mail"));
+      const bad = raw.filter(m => !/^[^\s@\/]+@[^\s@\/]+\.[^\s@\/]+$/.test(m));
+      if (bad.length) return fail(err, `Adresse non valide : ${bad.slice(0, 3).join(", ")}`, $("#inv-mail"));
+      const mails = [...new Set(raw)], jobs = [];
+      mails.forEach(m => {
+        jobs.push(S.store.put("invitations", {id: m, email: m, role: r, createdAt: Date.now(), by: myId()}));
+        const u = Object.values(DB.users).find(x => String(x.email || "").toLowerCase() === m && x.role === "attente");
+        if (u) jobs.push(S.store.setUser(u.uid, {role: r}));
+      });
+      Promise.all(jobs).then(() => { toast(mails.length > 1 ? `${mails.length} adresses autorisées.` : "Adresse autorisée."); const t = $("#inv-mail"); if (t) t.value = ""; }).catch(writeErr); break; }
+    case "grant": { if (!isAdmin()) return; const sel = document.querySelector(`select[data-grant="${CSS.escape(id)}"]`), u = DB.users[id]; if (!sel || !u) return;
+      S.store.setUser(id, {role: sel.value}).then(() => toast(`${u.nom || "Compte"} : ${ROLES[sel.value]}.`)).catch(writeErr); break; }
+    case "revoke": { if (!isAdmin()) return; const mail = el.dataset.mail || "", u = id ? DB.users[id] : null;
+      confirmSheet("Retirer l'accès ?", `${(u && u.nom) || mail} ne pourra plus ouvrir l'application. Ses tickets sont conservés.`, "Retirer l'accès", () => {
+        const jobs = []; if (id) jobs.push(S.store.setUser(id, {role: "attente"})); if (mail) jobs.push(S.store.del("invitations", mail));
+        Promise.all(jobs).then(() => toast("Accès retiré.")).catch(writeErr); closeSheet(); }); break; }
+    case "share": { const url = location.origin + location.pathname.replace(/index\.html$/, ""), text = "Ouvre Compteur Ticket (KBOWD Group) et connecte-toi avec ton compte Google : " + url;
+      if (navigator.share){ try { await navigator.share({title: "Compteur Ticket", text, url}); } catch (x) {} }
+      else { try { await navigator.clipboard.writeText(text); toast("Lien copié."); } catch (x) { toast(url); } } break; }
+    case "copy-mail": { try { await navigator.clipboard.writeText((S.user && S.user.email) || ""); toast("Adresse copiée."); } catch (x) { toast((S.user && S.user.email) || ""); } break; }
     case "set-general": setGeneral(); break;
     case "set-types": setTypes(); break;
     case "set-durees": setDurees(); break;
@@ -738,6 +977,11 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("change", e => {
   const el = e.target;
+  if (el.dataset.act === "inv-role"){
+    if (!isAdmin()) return; const m = el.dataset.mail, v = (DB.invitations || []).find(x => String(x.email || x.id).toLowerCase() === m); if (!v) return;
+    S.store.put("invitations", Object.assign({}, v, {id: m, email: m, role: el.value})).then(() => toast("Rôle mis à jour.")).catch(writeErr);
+    return;
+  }
   if (el.dataset.act === "user-role"){
     const u = DB.users[el.dataset.id]; if (!u || !isAdmin()) return;
     S.store.setUser(u.uid, {role: el.value}).then(() => toast(`${u.nom || "Compte"} : ${ROLES[el.value]}.`)).catch(writeErr);
@@ -764,5 +1008,5 @@ let lastDay = today();
 setInterval(() => { if (today() !== lastDay){ lastDay = today(); invalidate(); if (!$("#shell").hidden) render(); } }, 60000);
 
 // Accès pour les tests automatiques
-window.__mct = {S, UI, DB, VIEW, render, setDemo, openTicket, ticketForm, setGeneral, setTypes, setDurees, setExceptions, zoneForm, subzoneForm, usersSheet, snapshot, goTab};
+window.__mct = {S, UI, DB, VIEW, render, setDemo, openTicket, ticketForm, setGeneral, setTypes, setDurees, setExceptions, zoneForm, subzoneForm, snapshot, goTab, showAuth, showPending};
 boot();

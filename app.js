@@ -1,7 +1,7 @@
 // Mon Compteur de Ticket — interface.
 import {
   DIFFS, MAIN_DIFFS, DIFF_L, STATUTS, ROLES, EXC_TYPES, JOURS, TIER, DAY_STATE, PERIODS,
-  DB, VIEW, data, slug, today, dow, parseYmd, fmtD, fmtDShort, fmtDur, fmtHeure, parseHMS, secToHMS, esc, pct, nkey, uid,
+  DB, VIEW, data, slug, today, pad, ymd, dow, parseYmd, fmtD, fmtDShort, fmtDur, fmtHeure, parseHMS, secToHMS, esc, pct, nkey, uid,
   settings, zones, zoneByCode, subzonesOf, szLabel, dayInfo, wmStart, wmEnd, weekStart, addDays, periodRange, periodLabel,
   targetFor, dur, tierOf, invalidate, countedOk, stats, byDay, zoneStats, subzoneStats, alerts, makeDemo,
 } from "./data.js";
@@ -183,6 +183,7 @@ function render(){
   $("#avatarBtn").textContent = initials((S.profile && S.profile.nom) || "?");
   const nb = badgeCount(), tb = document.querySelector('.dock-btn[data-tab="team"]'); if (nb) tb.dataset.badge = nb; else delete tb.dataset.badge;
   paintSync();
+  $(".dock-add").classList.toggle("run", !!chrono.get());
   const banner = $("#banner");
   if (VIEW.demo){ banner.hidden = false; banner.innerHTML = `<span><b>Mode exemple.</b> Essayez librement : rien n'est enregistré.</span><button type="button" data-act="demo-off">Quitter</button>`; }
   else if (S.mode === "local"){ banner.hidden = false; banner.innerHTML = `<span>Firebase n'est pas encore configuré : les tickets restent sur ce téléphone.</span>`; }
@@ -193,6 +194,7 @@ function render(){
   v.innerHTML = fn();
   if (UI.enter){ UI.enter = false; runCounts(v); }
   if (UI.sheet && UI.sheet.refresh) renderSheet();
+  checkBadges();
 }
 // Les chiffres montent de 0 à leur valeur à l'ouverture d'un écran (jamais à chaque mise à jour des données).
 function runCounts(root){
@@ -268,7 +270,7 @@ function viewHome(){
   return `<div class="stack">
     ${installCard()}
     <section class="card hero">
-      <div class="hero-top"><div><h2>Production du mois</h2><p class="small muted" style="margin:2px 0 0">${fmtD(ma).slice(0, 5)} → ${fmtD(mb).slice(0, 5)} · ${stm.worked} jour${stm.worked > 1 ? "s" : ""} travaillé${stm.worked > 1 ? "s" : ""}</p></div>
+      <div class="hero-top"><div><h2>Production du mois</h2><p class="small muted" style="margin:2px 0 0">${fmtD(ma).slice(0, 5)} → ${fmtD(mb).slice(0, 5)} · ${stm.worked} jour${stm.worked > 1 ? "s" : ""} travaillé${stm.worked > 1 ? "s" : ""}</p>${streakChip()}</div>
         <div class="seg" role="group" aria-label="Portée"><button type="button" data-act="scope" data-v="team" aria-pressed="${UI.homeScope === "team"}">Équipe</button><button type="button" data-act="scope" data-v="me" aria-pressed="${UI.homeScope === "me"}">Moi</button></div></div>
       <div class="gauge">${gauge(stm.ok.length, stm.obj)}<div class="g-in"><span class="g-n num" data-count="${stm.ok.length}">${stm.ok.length}</span><span class="g-o">sur ${stm.obj} prévues</span></div></div>
       <div class="hero-stats">
@@ -279,6 +281,7 @@ function viewHome(){
       ${ports(wk, t)}
       <div class="btn-row two"><button class="btn btn-primary" type="button" data-act="new-ticket">Nouveau ticket</button><button class="btn btn-violet" type="button" data-tab="dash">Analyse</button></div>
     </section>
+    ${chronoCard()}
     ${pend.length ? `<button class="notice" type="button" data-act="consignes" style="text-align:left;width:100%;color:inherit;min-height:60px"><span class="led warn"></span><span class="main"><b>${pend.length} consigne${pend.length > 1 ? "s" : ""} à traiter</b><span class="small muted" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(pend[0].titre)}${pend.length > 1 ? " · et " + (pend.length - 1) + " autre" + (pend.length > 2 ? "s" : "") : ""}</span></span><span aria-hidden="true">›</span></button>` : ""}
     <section class="card">
       <div class="card-head"><h2>Aujourd'hui</h2><span class="small muted">${esc(JOURS[dow(t)][0].toUpperCase() + JOURS[dow(t)].slice(1))} ${fmtDShort(t)}</span></div>
@@ -343,7 +346,7 @@ function viewTickets(){
     </section></div>`;
 }
 const kpi = (k, v, s = "", cls = "") => `<div class="kpi"><div class="k">${k}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
-const DASH_SECS = [["prod", "Production"], ["temps", "Temps"], ["zones", "Zones"], ["jours", "Jours"]];
+const DASH_SECS = [["prod", "Production"], ["cal", "Calendrier"], ["temps", "Temps"], ["zones", "Zones"], ["jours", "Jours"]];
 function viewDash(){
   const k = UI.dash, [a, b] = periodRange(k.per, k.a, k.b), f = {a, b, zone: k.zone, tech: k.tech};
   const st = stats(f), days = byDay(f), nt = st.timed.length;
@@ -407,7 +410,7 @@ function viewDash(){
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th class="n">OK</th><th class="n">KO</th><th class="n">Obj.</th><th class="n">Écart</th><th class="n">Durée moy.</th><th>État</th></tr></thead><tbody>
       ${[...days].reverse().map(r => `<tr class="day-${r.state}"><td><b>${fmtDShort(r.d)}</b><div class="small muted">${JOURS[dow(r.d)]}</div></td><td class="n">${r.ok}</td><td class="n">${r.ko}</td><td class="n">${r.obj}</td><td class="n">${r.obj ? (r.ok - r.obj > 0 ? "+" : "") + (r.ok - r.obj) : "—"}</td><td class="n mono">${fmtDur(r.avg)}</td><td class="small">${r.obj ? DAY_STATE[r.state] : esc(r.info.type)}</td></tr>`).join("")}
       </tbody></table></div></section>`;
-  const body = {prod, temps, zones: zon, jours}[k.sec] || prod;
+  const body = k.sec === "cal" ? calendarBody(f, a, b) : ({prod, temps, zones: zon, jours}[k.sec] || prod);
   return `<div class="stack">${tabsHtml("dsec", DASH_SECS, k.sec || "prod")}${filters}${body}</div>`;
 }
 function teamSection(f){
@@ -476,19 +479,129 @@ function viewMenu(){
     <section class="card t-aqua"><div class="card-head"><h2>Données</h2></div>
       <p class="small muted" style="margin:0 0 12px">${S.mode === "firebase" ? "Les tickets sont enregistrés dans Firebase et partagés avec l'équipe. Sans réseau, la saisie est gardée sur le téléphone puis envoyée au retour de la connexion." : "Firebase n'est pas configuré : les tickets restent sur ce téléphone. Suivez le guide README pour activer le partage."}</p>
       <div class="btn-row">${VIEW.demo ? `<button class="btn btn-ghost" type="button" data-act="demo-off">Quitter le mode exemple</button>` : `<button class="btn btn-ghost" type="button" data-act="demo-on">Voir avec des exemples</button>`}</div></section>
-    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 4.0</p>
+    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 5.0</p>
   </div>`;
+}
+
+
+/* ================= Chronomètre en direct ================= */
+const CHRONO_KEY = "mct:chrono";
+const chrono = {
+  get(){ try { const v = JSON.parse(localStorage.getItem(CHRONO_KEY) || "null"); return v && v.t0 ? v : null; } catch (e) { return null; } },
+  start(){ try { localStorage.setItem(CHRONO_KEY, JSON.stringify({t0: Date.now()})); } catch (e) {} },
+  stop(){ try { localStorage.removeItem(CHRONO_KEY); } catch (e) {} },
+};
+const hms = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s % 3600 / 60))}:${pad(s % 60)}`; };
+const clockOf = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+setInterval(() => { const c = chrono.get(); document.querySelectorAll("[data-chrono]").forEach(el => { el.textContent = c ? hms(Date.now() - c.t0) : "00:00:00"; }); }, 1000);
+function chronoCard(){
+  if (!VIEW.demo && !isMember()) return "";
+  const c = chrono.get();
+  if (!c) return `<section class="card chrono"><div class="chrono-row"><div style="flex:1 1 200px"><h2>Chronomètre</h2><p class="small muted" style="margin:4px 0 0">Lancez-le au début de l'intervention : les heures du ticket se remplissent toutes seules.</p></div><button class="btn btn-violet" type="button" data-act="chrono-start">Démarrer</button></div></section>`;
+  return `<section class="card chrono live"><div class="eyebrow"><span class="rec"></span>Ticket en cours · début ${clockOf(c.t0)}</div>
+    <div class="chrono-t mono" data-chrono>${hms(Date.now() - c.t0)}</div>
+    <div class="btn-row two"><button class="btn btn-primary" type="button" data-act="chrono-end">Terminer le ticket</button><button class="btn btn-ghost" type="button" data-act="chrono-cancel">Annuler</button></div></section>`;
+}
+
+/* ================= Badges et séries ================= */
+const _bm = new Map();
+function badgeInfo(tech){
+  const all = data(), key = all.length + "|" + all.reduce((m, t) => Math.max(m, t.updatedAt || 0), 0) + "|" + tech + "|" + today() + "|" + (VIEW.demo ? "d" : "r");
+  if (_bm.has(key)) return _bm.get(key);
+  const mine = all.filter(t => !tech || t.techId === tech);
+  const first = mine.reduce((m, t) => (!m || t.date < m) ? t.date : m, "");
+  const f = {a: first || today(), b: today(), zone: "", tech};
+  const st = stats(f), rows = first ? byDay(f) : [];
+  let run = 0, best = 0, cur = 0;
+  rows.forEach(r => { if (!r.obj) return; if (r.state === "ok"){ run++; best = Math.max(best, run); } else if (r.state !== "run") run = 0; });
+  for (let i = rows.length - 1; i >= 0; i--){ const r = rows[i]; if (!r.obj) continue; if (r.state === "ok") cur++; else if (r.state === "run") continue; else break; }
+  const bestDay = rows.reduce((m, r) => Math.max(m, r.ok), 0);
+  let months = 0;
+  if (first){ for (let a = wmStart(first); a < wmStart(today()); a = addDays(wmEnd(a), 1)){ const s2 = stats({a, b: wmEnd(a), zone: "", tech}); if (s2.obj && s2.ok.length >= s2.obj) months++; } }
+  const n = st.ok.length, ex = st.tiers.excellent;
+  const def = [
+    ["first", "Première installation", "Réussir votre première installation", n, 1, "1"],
+    ["ten", "Dix installations", "10 installations réussies", n, 10, "10"],
+    ["fifty", "Cinquante installations", "50 installations réussies", n, 50, "50"],
+    ["hundred", "Centurion", "100 installations réussies", n, 100, "100"],
+    ["s3", "Trois jours de suite", "Objectif atteint 3 jours travaillés de suite", best, 3, "3j"],
+    ["s7", "Semaine parfaite", "Objectif atteint 7 jours travaillés de suite", best, 7, "7j"],
+    ["s14", "Deux semaines de rigueur", "Objectif atteint 14 jours travaillés de suite", best, 14, "14j"],
+    ["day5", "Grosse journée", "5 installations en un seul jour", bestDay, 5, "5"],
+    ["exc", "Maître du temps", "10 installations en temps « excellent »", ex, 10, "★"],
+    ["month", "Mois complet", "Objectif d'un mois de travail atteint", months, 1, "M"],
+  ].map(([id, t, d, c, m, g]) => ({id, t, d, cur: Math.min(c, m), max: m, done: c >= m, g}));
+  const out = {streak: cur, best, total: n, badges: def};
+  if (_bm.size > 20) _bm.clear();
+  _bm.set(key, out); return out;
+}
+function checkBadges(){
+  if (VIEW.demo || !S.user || !data().length) return;
+  const info = badgeInfo(myId()), k = "mct:badges:" + myId(), done = info.badges.filter(b => b.done);
+  let seen = null; try { seen = JSON.parse(localStorage.getItem(k) || "null"); } catch (e) {}
+  const ids = done.map(b => b.id);
+  if (!seen){ try { localStorage.setItem(k, JSON.stringify(ids)); } catch (e) {} return; }
+  const fresh = done.filter(b => !seen.includes(b.id));
+  if (!fresh.length) return;
+  try { localStorage.setItem(k, JSON.stringify([...new Set([...seen, ...ids])])); } catch (e) {}
+  if (fresh.length <= 2) toast(`Nouveau badge : ${fresh.map(b => b.t).join(", ")}`);
+}
+const FLAME = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.2 1.4.8 2.2 1.6 2.6C10.2 8.6 10.6 5.8 12 3z"/></svg>`;
+function streakChip(){
+  const i = badgeInfo(myId()); if (i.streak < 1) return "";
+  return `<button class="streak" type="button" data-act="badges">${FLAME}<span>Série de ${i.streak} jour${i.streak > 1 ? "s" : ""}</span></button>`;
+}
+function badgesBody(){
+  const i = badgeInfo(myId()), got = i.badges.filter(b => b.done).length;
+  return `<section class="card"><div class="streak-card"><div class="streak-n num" data-count="${i.streak}">${i.streak}</div>
+      <div><h2>jour${i.streak > 1 ? "s" : ""} de suite</h2><p class="small muted" style="margin:4px 0 0">Objectif atteint chaque jour travaillé. Meilleure série : ${i.best} jour${i.best > 1 ? "s" : ""}. ${i.total} installation${i.total > 1 ? "s" : ""} au total.</p></div></div></section>
+    <section class="card"><div class="card-head"><h2>Badges</h2><span class="small muted">${got} sur ${i.badges.length}</span></div>
+      <div class="badges">${i.badges.map((b, n) => `<div class="badge-t${b.done ? "" : " locked"}" style="--i:${n}"><span class="medal${b.done ? " on" : ""}" aria-hidden="true"><span>${esc(b.g)}</span></span>
+        <b>${esc(b.t)}</b><small>${esc(b.d)}</small>
+        ${b.done ? `<span class="badge b-ok">Obtenu</span>` : `<span class="mb" aria-hidden="true"><i style="width:${b.cur / b.max * 100}%;background:var(--violet-2)"></i></span><small class="num">${b.cur} / ${b.max}</small>`}</div>`).join("")}</div></section>`;
+}
+
+/* ================= Calendrier du mois ================= */
+function calendarBody(f, a, b){
+  const rows = byDay(f), map = new Map(rows.map(r => [r.d, r])), t = today();
+  const start = weekStart(a), end = addDays(weekStart(b), 6);
+  let cells = "", n = 0;
+  for (let d = start; d <= end; d = addDays(d, 1), n++){
+    if (d < a || d > b){ cells += `<span class="cal-c out" aria-hidden="true"></span>`; continue; }
+    const r = map.get(d), num = parseYmd(d).getDate();
+    if (!r){ cells += `<span class="cal-c fut" style="--i:${n}"><i>${num}</i></span>`; continue; }
+    cells += `<button type="button" class="cal-c ${r.state}${d === t ? " today" : ""}" data-act="day" data-d="${d}" style="--i:${n}" aria-label="${esc(fmtDShort(d))} : ${r.ok} installation${r.ok > 1 ? "s" : ""}${r.obj ? ", objectif " + r.obj : ""}"><i>${num}</i><b class="num">${r.obj || r.ok ? r.ok : ""}</b></button>`;
+  }
+  const worked = rows.filter(r => r.obj), okd = worked.filter(r => r.state === "ok").length, bestD = rows.reduce((m, r) => r.ok > (m ? m.ok : -1) ? r : m, null);
+  return `<section class="card"><div class="card-head"><h2>Calendrier</h2><span class="small muted">${esc(periodLabel(a, b))}</span></div>
+    <div class="cal" role="grid">${["L", "M", "M", "J", "V", "S", "D"].map(x => `<span class="cal-h" aria-hidden="true">${x}</span>`).join("")}${cells}</div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>Objectif atteint</span><span><i style="background:var(--orange)"></i>Sous l'objectif</span><span><i style="background:var(--ko)"></i>Aucune</span><span><i style="background:var(--wait)"></i>En cours</span></div></section>
+    <section class="card"><div class="cells">
+      <div class="cell"><span class="cv"><span class="num">${okd}</span><small> / ${worked.length}</small></span><span class="ck">Jours à l'objectif</span></div>
+      <div class="cell"><span class="cv num">${bestD && bestD.ok ? bestD.ok : "—"}</span><span class="ck">${bestD && bestD.ok ? "Meilleur jour · " + esc(fmtDShort(bestD.d)) : "Meilleur jour"}</span></div></div>
+      <p class="small muted" style="margin:12px 0 0">Touchez un jour pour voir ses tickets.</p></section>`;
+}
+function dayOpen(d){
+  openSheet({title: `${JOURS[dow(d)][0].toUpperCase() + JOURS[dow(d)].slice(1)} ${fmtDShort(d)}`, refresh: true, body: () => {
+    const f = {a: d, b: d, zone: UI.dash.zone, tech: UI.dash.tech}, st = stats(f), info = dayInfo(d);
+    const list = st.list.slice().sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+    return `<div class="stack"><div class="cells">
+      <div class="cell"><span class="cv"><span class="num">${st.ok.length}</span><small> / ${info.obj}</small></span><span class="ck">Installations</span></div>
+      <div class="cell"><span class="cv ${st.ko.length ? "c-ko" : ""}">${st.ko.length}</span><span class="ck">KO</span></div>
+      <div class="cell"><span class="cv sm mono">${fmtDur(st.avgDur)}</span><span class="ck">Temps moyen</span></div></div>
+      ${list.length ? `<div class="list">${list.map(ticketRow).join("")}</div>` : `<p class="muted" style="margin:0">${info.obj ? "Aucun ticket ce jour-là." : esc(info.type)}</p>`}</div>`;
+  }});
 }
 
 /* ================= Équipe : consignes, classement, activité, accès ================= */
 function viewTeam(){
-  const tabs = [["consignes", "Consignes"], ["classement", "Classement"]];
+  const tabs = [["consignes", "Consignes"], ["badges", "Badges"], ["classement", "Classement"]];
   if (isChef()) tabs.push(["activite", "Activité"]);
   if (isAdmin()) tabs.push(["acces", "Accès"]);
   if (!tabs.some(x => x[0] === UI.team)) UI.team = "consignes";
   const badges = {consignes: VIEW.demo ? 0 : pendingConsignes().length, acces: isAdmin() && !VIEW.demo ? Object.values(DB.users).filter(u => u.role === "attente").length : 0};
   const [a, b] = periodRange("mois");
-  const body = {consignes: consignesBody, classement: classementBody, activite: () => teamSection({a, b, zone: "", tech: ""}), acces: accesBody}[UI.team]();
+  const body = {consignes: consignesBody, badges: badgesBody, classement: classementBody, activite: () => teamSection({a, b, zone: "", tech: ""}), acces: accesBody}[UI.team]();
   return `<div class="stack">${tabsHtml("tsec", tabs, UI.team, badges)}${body}</div>`;
 }
 function consignesBody(){
@@ -607,13 +720,13 @@ function openTicket(id){
 }
 
 /* ----- Saisie d'un ticket ----- */
-function ticketForm(existing){
+function ticketForm(existing, pre){
   if (!VIEW.demo && !isMember()){ toast("Votre compte n'est pas encore validé."); return; }
   const st = settings();
-  const t = existing ? clean(existing) : {numero: "", date: today(), client: "", type: st.types[0], zone: "", sousZone: "", statut: "OK", difficultes: [], poteaux: 0, obs: "", debut: "", fin: ""};
+  const t = existing ? clean(existing) : {numero: "", date: today(), client: "", type: st.types[0], zone: "", sousZone: "", statut: "OK", difficultes: [], poteaux: 0, obs: "", debut: "", fin: "", ...(pre ? {debut: pre.debut || "", fin: pre.fin || "", date: pre.date || today()} : {})};
   const isNew = !existing;
   openSheet({title: isNew ? "Nouveau ticket" : `Modifier ${t.numero}`, body: () => `
-    <form id="tform" class="stack" novalidate>
+    <form id="tform" class="stack" novalidate data-fromchrono="${pre && pre.chrono ? 1 : 0}">
       <div class="form-grid">
         <label class="field"><span>Numéro du ticket *</span><input type="text" id="f-num" name="numero" value="${esc(t.numero)}" autocomplete="off" required></label>
         <label class="field"><span>Date de traitement *</span><input type="date" id="f-date" name="date" value="${esc(t.date)}" required></label>
@@ -628,8 +741,8 @@ function ticketForm(existing){
       </div>
       <div class="field"><span>Statut *</span><div class="statuts">${Object.entries(STATUTS).map(([k, s]) => `<label class="chip ${s.c}"><input type="radio" name="statut" value="${k}" ${t.statut === k ? "checked" : ""}><span>${esc(s.s)}</span></label>`).join("")}</div></div>
       <div class="form-grid">
-        <label class="field"><span>Heure de début</span><input type="time" step="1" id="f-deb" name="debut" value="${esc(t.debut)}"></label>
-        <label class="field"><span>Heure de fin</span><input type="time" step="1" id="f-fin" name="fin" value="${esc(t.fin)}"></label>
+        <div><label class="field"><span>Heure de début</span><input type="time" step="1" id="f-deb" name="debut" value="${esc(t.debut)}"></label><button class="link" type="button" data-act="now" data-t="f-deb">Maintenant</button></div>
+        <div><label class="field"><span>Heure de fin</span><input type="time" step="1" id="f-fin" name="fin" value="${esc(t.fin)}"></label><button class="link" type="button" data-act="now" data-t="f-fin">Maintenant</button></div>
       </div>
       <div id="f-perf">${perfPreview(t.debut, t.fin, t.type, t.zone)}</div>
       <div class="field"><span>Difficultés <small>(une ou plusieurs)</small></span><div class="chips">${DIFFS.map(d => `<label class="chip" title="${esc(d.hint || "")}"><input type="checkbox" name="diff" value="${d.k}" ${(t.difficultes || []).includes(d.k) ? "checked" : ""}><span>${esc(d.l)}</span></label>`).join("")}</div>
@@ -701,6 +814,7 @@ function submitTicket(form, existing){
   });
   if (newSz && !VIEW.demo) put("subzones", newSz);
   if (!put("tickets", t)) return;
+  if (form.dataset.fromchrono === "1"){ chrono.stop(); render(); }
   const d = dur(t);
   toast(d != null ? `Ticket enregistré · ${fmtDur(d)} · ${TIER[tierOf(d, targetFor(t.type, t.zone))].l}` : statut === "OK" ? "Enregistré. Heures manquantes : la durée ne comptera pas." : "Ticket enregistré.");
   closeSheet();
@@ -889,7 +1003,12 @@ async function exportCsv(){
 /* ================= Interactions ================= */
 let toastT = null;
 function toast(m){ const t = $("#toast"); t.textContent = m; t.hidden = false; t.classList.remove("show"); void t.offsetWidth; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3800); }
-function goTab(v){ UI.tab = v; UI.enter = true; rememberUI(); closeSheet(); render(); window.scrollTo(0, 0); }
+function goTab(v){
+  UI.tab = v; UI.enter = true; rememberUI(); closeSheet();
+  const go = () => { render(); window.scrollTo(0, 0); };
+  if (document.startViewTransition && !REDUCE){ try { document.startViewTransition(go); return; } catch (e) {} }
+  go();
+}
 function setDemo(on){ VIEW.demo = on; if (on && !VIEW.demoTickets.length) VIEW.demoTickets = makeDemo(); invalidate(); closeSheet(); render(); }
 function applyTheme(v){ try { localStorage.setItem("mct:theme", v); } catch (e) {} if (v === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", v); render(); }
 
@@ -906,6 +1025,12 @@ document.addEventListener("click", async e => {
     case "tsec": UI.team = el.dataset.v; UI.enter = true; render(); break;
     case "dsec": UI.dash.sec = el.dataset.v; UI.enter = true; render(); break;
     case "new-ticket": ticketForm(null); break;
+    case "chrono-start": chrono.start(); render(); toast("Chronomètre lancé."); break;
+    case "chrono-end": { const c = chrono.get(); if (!c) { render(); break; } ticketForm(null, {debut: clockOf(c.t0), fin: clockOf(Date.now()), date: ymd(new Date(c.t0)), chrono: 1}); break; }
+    case "chrono-cancel": confirmSheet("Annuler le chronomètre ?", "Le temps écoulé sera perdu. Aucun ticket ne sera créé.", "Annuler le chrono", () => { chrono.stop(); closeSheet(); render(); }); break;
+    case "now": { const i = $("#" + el.dataset.t); if (i){ i.value = clockOf(Date.now()); i.dispatchEvent(new Event("change", {bubbles: true})); } break; }
+    case "day": dayOpen(el.dataset.d); break;
+    case "badges": UI.team = "badges"; goTab("team"); break;
     case "open": openTicket(id); break;
     case "edit": { const t = data().find(x => x.id === id); if (t && canEditTicket(t)) ticketForm(t); break; }
     case "delete": { const t = data().find(x => x.id === id); if (!t) return;
@@ -1007,5 +1132,5 @@ let lastDay = today();
 setInterval(() => { if (today() !== lastDay){ lastDay = today(); invalidate(); if (!$("#shell").hidden) render(); } }, 60000);
 
 // Accès pour les tests automatiques
-window.__mct = {S, UI, DB, VIEW, render, setDemo, openTicket, ticketForm, setGeneral, setTypes, setDurees, setExceptions, zoneForm, subzoneForm, snapshot, goTab, showAuth, showPending};
+window.__mct = {chrono, badgeInfo, S, UI, DB, VIEW, render, setDemo, openTicket, ticketForm, setGeneral, setTypes, setDurees, setExceptions, zoneForm, subzoneForm, snapshot, goTab, showAuth, showPending};
 boot();

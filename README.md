@@ -1,4 +1,4 @@
-# Compteur Ticket · KBOWD Group (version 4.0)
+# Compteur Ticket · KBOWD Group (version 5.0)
 
 Application mobile (PWA) de suivi des installations FTTH. Elle s'installe sur le téléphone, fonctionne sans réseau et partage les données de l'équipe grâce à Firebase.
 
@@ -9,6 +9,13 @@ Application mobile (PWA) de suivi des installations FTTH. Elle s'installe sur le
 - **Analyse** : quatre sections (Production, Temps, Zones, Jours), rapport PDF et export CSV depuis le Menu
 - **Équipe** : consignes, classement du mois, activité de l'équipe, accès par e-mail
 - 44 zones, sous-zones nommées, objectif de 3 installations par jour travaillé, mois de travail du 17 au 16
+
+## Nouveautés de la version 5
+
+- **Chronomètre en direct** (Accueil) : « Démarrer » au début de l'intervention, « Terminer le ticket » ouvre le formulaire avec les heures déjà remplies. Le chrono survit à la fermeture de l'application ; il est propre à chaque téléphone. Dans le formulaire, « Maintenant » remplit l'heure actuelle.
+- **Calendrier du mois** (Analyse > Calendrier) : chaque jour est coloré selon le résultat (vert = objectif atteint, orange = en dessous, rouge = aucune, bleu = en cours). Toucher un jour ouvre ses tickets.
+- **Badges et séries** (Équipe > Badges) : série de jours à l'objectif, meilleure série, dix badges à débloquer. Une notification s'affiche à chaque nouveau badge. Un chip « Série de N jours » apparaît sur l'accueil.
+- Menu flottant, transitions entre rubriques, titres en Fraunces (serif).
 
 ## Accès par e-mail (administrateur)
 
@@ -68,6 +75,6 @@ icon-*.png  maskable-512.png  apple-touch-icon.png  favicon.png  logo.jpg
 
 ## Design
 
-Interface claire et sobre : fond blanc, une seule couleur d'accent (le violet KBOWD), bordures fines, beaucoup d'air. Les autres couleurs ne servent qu'aux statuts : vert = réussi, rouge = KO, orange = attention, bleu = attente. Thème clair par défaut, sombre ou automatique dans le Menu.
+Interface claire et sobre, une seule couleur d'accent (le violet KBOWD). Les autres couleurs ne servent qu'aux statuts : vert = réussi, rouge = KO, orange = attention, bleu = attente. Thème clair par défaut, sombre ou automatique dans le Menu.
 
-Polices : Plus Jakarta Sans (titres et texte), IBM Plex Mono (numéros de ticket, durées). Les animations n'utilisent que le mouvement et l'opacité ; elles s'arrêtent si le téléphone est réglé sur « réduire les animations ».
+Polices : Fraunces (titres et grands chiffres), Plus Jakarta Sans (texte), IBM Plex Mono (numéros de ticket, durées). Les animations n'utilisent que le mouvement et l'opacité ; elles s'arrêtent si le téléphone est réglé sur « réduire les animations ».

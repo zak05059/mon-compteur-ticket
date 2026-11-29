@@ -19,7 +19,7 @@ const AUTH_ERRORS = {
   "auth/too-many-requests": "Trop de tentatives. Patientez quelques minutes.",
   "auth/popup-closed-by-user": "Connexion Google annulée.",
   "auth/cancelled-popup-request": "Connexion Google annulée.",
-  "auth/popup-blocked": "Le navigateur a bloqué la fenêtre Google. Autorisez les fenêtres surgissantes puis réessayez.",
+  "auth/popup-blocked": "Le navigateur a bloqué la fenêtre Google. Ouvrez l'application dans Chrome, autorisez les fenêtres surgissantes, puis réessayez.",
   "auth/unauthorized-domain": "Ce site n'est pas autorisé dans Firebase (Authentication > Paramètres > Domaines autorisés).",
   "auth/operation-not-allowed": "La connexion Google n'est pas encore activée dans Firebase.",
   "auth/network-request-failed": "Pas de connexion internet. Réessayez quand le réseau revient.",
@@ -48,11 +48,9 @@ async function firebaseStore(){
     async signInGoogle(){
       const provider = new authMod.GoogleAuthProvider();
       provider.setCustomParameters({prompt: "select_account"});
-      try { await authMod.signInWithPopup(auth, provider); }
-      catch (e) {
-        if (e && e.code === "auth/popup-blocked") { await authMod.signInWithRedirect(auth, provider); return; }
-        throw e;
-      }
+      // Pas de redirection : sur Android, le navigateur isole le stockage et la connexion échoue
+      // (« missing initial state »). On reste sur la fenêtre Google et on affiche un message clair.
+      await authMod.signInWithPopup(auth, provider);
     },
     async signUp(nom, email, pw){
       const cred = await authMod.createUserWithEmailAndPassword(auth, email, pw);

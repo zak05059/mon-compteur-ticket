@@ -211,13 +211,12 @@ function gauge(v, max){
   const N = 36, ticks = [];
   for (let i = 0; i <= N; i++){
     const a = (135 + 270 * i / N) * Math.PI / 180, r1 = R + 13, r2 = R + (i % 3 === 0 ? 21 : 17), lit = p > 0 && i / N <= p + .001;
-    ticks.push(`<line class="tk${lit ? " on" : ""}" x1="${(100 + r1 * Math.cos(a)).toFixed(1)}" y1="${(100 + r1 * Math.sin(a)).toFixed(1)}" x2="${(100 + r2 * Math.cos(a)).toFixed(1)}" y2="${(100 + r2 * Math.sin(a)).toFixed(1)}"${lit && done ? ' style="stroke:var(--ok)"' : ""}/>`);
+    ticks.push(`<line class="tk${lit ? " on" : ""}${lit && done ? " done" : ""}" x1="${(100 + r1 * Math.cos(a)).toFixed(1)}" y1="${(100 + r1 * Math.sin(a)).toFixed(1)}" x2="${(100 + r2 * Math.cos(a)).toFixed(1)}" y2="${(100 + r2 * Math.sin(a)).toFixed(1)}"/>`);
   }
   return `<svg class="gauge-svg" viewBox="0 0 200 200" aria-hidden="true" style="--arc:${ARC.toFixed(1)}">
-    <defs><linearGradient id="gg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${done ? "var(--ok)" : "var(--gold-fill)"}"/><stop offset="1" stop-color="${done ? "var(--ok)" : "#FFE28F"}"/></linearGradient></defs>
     ${ticks.join("")}
     <circle class="g-track" cx="100" cy="100" r="${R}" stroke-dasharray="${ARC.toFixed(1)} ${C.toFixed(1)}" transform="rotate(135 100 100)"/>
-    ${p > 0 ? `<circle class="g-val" cx="100" cy="100" r="${R}" stroke="url(#gg)" stroke-dasharray="${ARC.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(135 100 100)"/>` : ""}</svg>`;
+    ${p > 0 ? `<circle class="g-val${done ? " done" : ""}" cx="100" cy="100" r="${R}" stroke-dasharray="${ARC.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(135 100 100)"/>` : ""}</svg>`;
 }
 /* Une colonne par jour, une LED par installation : allumée = faite, pointillée = encore attendue. */
 function ports(wk, t){
@@ -296,9 +295,9 @@ function viewHome(){
       <div class="card-head"><h2>Difficultés du jour</h2><span class="small muted">Touchez pour voir les tickets</span></div>
       <div class="counters">${MAIN_DIFFS.map(d => { const n = st.diffs[d.k].length; return `<button class="counter ${n ? "hot" : ""}" type="button" data-act="diff-list" data-k="${d.k}" data-per="jour"><span class="n num">${n}</span><span class="t">${esc(d.l)}</span></button>`; }).join("")}</div>
     </section>
-    ${zt.length ? `<section><div class="card-head"><h2>Zones du mois</h2><button class="link" type="button" data-tab="zones">Toutes les zones</button></div><div class="nodes">${zt.map((z, i) => `<div class="node${i === 0 ? " top" : ""}"><div class="node-h"><b>${esc(z.z.code)}</b><span class="small ${z.ko ? "c-ko" : "muted"}">${z.ko ? z.ko + " KO" : ""}</span></div><div class="node-q">${esc(z.z.quartiers || "")}</div><div class="node-v num">${z.ok}<small> OK</small></div><div class="node-s">${fmtDur(z.avg)}</div></div>`).join("")}</div></section>` : ""}
-    ${perfToday.length ? `<section class="card"><div class="card-head"><h2>Performance du jour</h2><span class="small muted">Durée de chaque installation</span></div>${perfToday.map(perfMini).join("")}</section>` : ""}
-    ${data().length ? `<section class="card"><div class="card-head"><h2>Derniers tickets</h2><button class="link" type="button" data-act="tab" data-v="tickets">Tout voir</button></div>
+    ${zt.length ? `<section class="t-aqua"><div class="card-head"><h2>Zones du mois</h2><button class="link" type="button" data-tab="zones">Toutes les zones</button></div><div class="nodes">${zt.map((z, i) => `<div class="node${i === 0 ? " lead" : ""}"><div class="node-h"><b>${esc(z.z.code)}</b><span class="small ${z.ko ? "c-ko" : "muted"}">${z.ko ? z.ko + " KO" : ""}</span></div><div class="node-q">${esc(z.z.quartiers || "")}</div><div class="node-v num">${z.ok}<small> OK</small></div><div class="node-s">${fmtDur(z.avg)}</div></div>`).join("")}</div></section>` : ""}
+    ${perfToday.length ? `<section class="card t-green"><div class="card-head"><h2>Performance du jour</h2><span class="small muted">Durée de chaque installation</span></div>${perfToday.map(perfMini).join("")}</section>` : ""}
+    ${data().length ? `<section class="card t-violet"><div class="card-head"><h2>Derniers tickets</h2><button class="link" type="button" data-act="tab" data-v="tickets">Tout voir</button></div>
       <div class="list">${recent.map(ticketRow).join("")}</div></section>` : emptyBlock()}
   </div>`;
 }
@@ -337,7 +336,7 @@ function viewTickets(){
       ${zoneSelect("tk-zone", k.zone)}
       <select id="tk-diff" data-bind="tk-diff" aria-label="Difficulté"><option value="">Toutes les difficultés</option>${DIFFS.map(d => `<option value="${d.k}" ${k.diff === d.k ? "selected" : ""}>${d.l}</option>`).join("")}</select>
     </div></section>
-    <section class="card">
+    <section class="card t-blue">
       <div class="card-head"><h2>${list.length} ticket${list.length > 1 ? "s" : ""}</h2><span class="small muted">${esc(periodLabel(a, b))}</span></div>
       ${list.length ? `<div class="list">${list.slice(0, 300).map(ticketRow).join("")}</div>${list.length > 300 ? `<p class="small muted">300 premiers affichés. Affinez les filtres.</p>` : ""}`
         : data().length ? `<div class="empty"><h3>Aucun ticket pour ces filtres</h3><p class="muted">Élargissez la période ou retirez un filtre.</p></div>` : emptyBlock(false)}
@@ -354,57 +353,57 @@ function viewDash(){
   const zs = zoneStats(f).filter(z => z.any || z.ok).sort((x, y) => y.ok - x.ok || y.ko - x.ko);
   const subs = subzoneStats(f).slice(0, 15);
   const perf = st.timed.slice().sort((x, y) => dur(y) - dur(x));
-  const color = s => ({ok: "linear-gradient(180deg,var(--ok),color-mix(in srgb,var(--ok) 55%,transparent))", warn: "linear-gradient(180deg,var(--warn),color-mix(in srgb,var(--warn) 55%,transparent))", ko: "var(--ko)", run: "linear-gradient(180deg,var(--wait),color-mix(in srgb,var(--wait) 55%,transparent))", off: "var(--track)"}[s]);
+  const color = s => ({ok: "var(--ok)", warn: "var(--orange)", ko: "var(--ko)", run: "var(--wait)", off: "var(--track)"}[s]);
   const filters = `<section class="card"><div class="filters">
       <div style="flex-basis:100%">${periodSelect("d-per", k.per)}</div>${zoneSelect("d-zone", k.zone)}
       ${techs.length ? `<select id="d-tech" data-bind="d-tech" aria-label="Technicien"><option value="">Toute l'équipe</option>${techs.map(id => `<option value="${esc(id)}" ${k.tech === id ? "selected" : ""}>${esc(techName(id))}</option>`).join("")}</select>` : ""}
       ${k.per === "perso" ? `<input type="date" id="d-a" data-bind="d-a" value="${k.a || a}" aria-label="Du"><input type="date" id="d-b" data-bind="d-b" value="${k.b || b}" aria-label="Au">` : ""}
     </div><p class="small muted" style="margin:10px 0 0">${esc(periodLabel(a, b))} · ${st.worked} jour${st.worked > 1 ? "s" : ""} travaillé${st.worked > 1 ? "s" : ""} à ce jour</p></section>`;
   const prod = `
-    <section class="card"><div class="card-head"><h2>Production</h2></div>
+    <section class="card t-green"><div class="card-head"><h2>Production</h2></div>
       <div class="grid4">
         ${kpi("Installations (OK)", st.ok.length, "", "c-ok")}
-        ${kpi("Objectif", st.obj, `${settings().objectifJour} par jour travaillé`)}
+        ${kpi("Objectif", st.obj, `${settings().objectifJour} par jour travaillé`, "a-violet")}
         ${kpi("Écart", (st.ecart > 0 ? "+" : "") + st.ecart, "", st.ecart >= 0 ? "c-ok" : "c-ko")}
         ${kpi("Réalisation", st.obj ? Math.round(st.realisation) + "%" : "—", "", st.realisation >= 100 ? "c-ok" : st.realisation >= 70 ? "c-gold" : "c-warn")}
-        ${kpi("Moyenne / jour", st.worked ? String(Math.round(st.ok.length / st.worked * 10) / 10).replace(".", ",") : "—")}
+        ${kpi("Moyenne / jour", st.worked ? String(Math.round(st.ok.length / st.worked * 10) / 10).replace(".", ",") : "—", "", "a-aqua")}
         ${kpi("KO", st.ko.length, st.ok.length + st.ko.length ? `Réussite ${Math.round(st.reussite)}%` : "", "c-ko")}
         ${kpi("En attente", st.attente.length, "", "c-wait")}
         ${kpi("Annulés", st.annule.length, "", "c-off")}
       </div>${k.zone || k.tech ? `<p class="small muted" style="margin:10px 0 0">L'objectif affiché est celui de toute l'équipe.</p>` : ""}</section>
-    <section class="card"><div class="card-head"><h2>Installations par jour</h2><span class="small muted">${shown.length < days.length ? "31 derniers jours" : ""}</span></div>
+    <section class="card t-blue"><div class="card-head"><h2>Installations par jour</h2><span class="small muted">${shown.length < days.length ? "31 derniers jours" : ""}</span></div>
       ${shown.length ? `<div class="bars">${shown.map((r, i) => `<div class="bar" title="${fmtD(r.d)} : ${r.ok} OK / objectif ${r.obj}"><div class="b" style="height:${(Math.max(r.ok, r.obj ? 0 : .12) / maxBar * 100).toFixed(1)}%;background:${color(r.state)};animation-delay:${Math.min(i * 14, 420)}ms"></div>${r.obj ? `<div class="tgt" style="bottom:${(r.obj / maxBar * 100).toFixed(1)}%"></div>` : ""}</div>`).join("")}</div>
         <div class="bars-x">${shown.map((r, i) => `<span>${i % step === 0 ? parseYmd(r.d).getDate() : ""}</span>`).join("")}</div>
-        <div class="legend"><span><i style="background:var(--ok)"></i>Objectif atteint</span><span><i style="background:var(--warn)"></i>Sous l'objectif</span><span><i style="background:var(--ko)"></i>Aucune</span><span><i style="background:var(--wait)"></i>En cours</span><span><i style="background:var(--gold-fill);height:2px"></i>Objectif du jour</span></div>`
+        <div class="legend"><span><i style="background:var(--ok)"></i>Objectif atteint</span><span><i style="background:var(--orange)"></i>Sous l'objectif</span><span><i style="background:var(--ko)"></i>Aucune</span><span><i style="background:var(--wait)"></i>En cours</span><span><i style="background:var(--ink);opacity:.55;height:2px"></i>Objectif du jour</span></div>`
         : `<p class="muted">La période commence plus tard.</p>`}</section>
-    <section class="card"><div class="card-head"><h2>Difficultés</h2><span class="small muted">Un ticket compte une fois par type</span></div>
+    <section class="card t-orange"><div class="card-head"><h2>Difficultés</h2><span class="small muted">Un ticket compte une fois par type</span></div>
       <div class="counters" style="margin-bottom:14px">${MAIN_DIFFS.map(d => { const n = st.diffs[d.k].length; return `<button class="counter ${n ? "hot" : ""}" type="button" data-act="diff-list" data-k="${d.k}" data-per="${k.per}"><span class="n num">${n}</span><span class="t">${esc(d.l)}</span></button>`; }).join("")}</div>
       <div class="small muted">Autres : Mauvaise Box ${st.diffs.BOX.length} · Autre imprévu ${st.diffs.AUTRE.length} · Poteaux demandés ${st.poteaux}</div></section>
-    <section class="card"><div class="card-head"><h2>Points à traiter</h2></div>
+    <section class="card t-rose"><div class="card-head"><h2>Points à traiter</h2></div>
       <div class="alerts">${alerts(f).map(x => `<div class="alert ${x.n ? "on" : "off"}"><span>${esc(x.l)}</span><b>${x.n}</b></div>`).join("")}</div></section>`;
   const temps = `
-    <section class="card"><div class="card-head"><h2>Temps d'installation</h2><span class="small muted">${nt} installation${nt > 1 ? "s" : ""} avec heures</span></div>
+    <section class="card t-aqua"><div class="card-head"><h2>Temps d'installation</h2><span class="small muted">${nt} installation${nt > 1 ? "s" : ""} avec heures</span></div>
       <div class="grid4" style="margin-bottom:14px">
-        ${kpi("Durée moyenne", fmtDur(st.avgDur), "", "sm mono")}
+        ${kpi("Durée moyenne", fmtDur(st.avgDur), "", "sm mono a-aqua")}
         ${kpi("Excellent", nt ? Math.round(pct(st.tiers.excellent, nt)) + "%" : "—", `${st.tiers.excellent} ticket${st.tiers.excellent > 1 ? "s" : ""}`, "c-ok")}
         ${kpi("Dans l'objectif", nt ? Math.round(pct(st.tiers.objectif, nt)) + "%" : "—", `${st.tiers.objectif} ticket${st.tiers.objectif > 1 ? "s" : ""}`, "c-gold")}
         ${kpi("Hors objectif", nt ? Math.round(pct(st.tiers.hors, nt)) + "%" : "—", `${st.tiers.hors} ticket${st.tiers.hors > 1 ? "s" : ""}`, "c-warn")}
       </div>
       ${nt ? `<div class="stackbar" role="img" aria-label="Répartition des durées"><i style="width:${pct(st.tiers.excellent, nt)}%;background:var(--ok)"></i><i style="width:${pct(st.tiers.objectif, nt)}%;background:var(--gold-fill)"></i><i style="width:${pct(st.tiers.hors, nt)}%;background:var(--warn)"></i></div>` : `<p class="muted" style="margin:0">Aucune installation avec heures sur cette période.</p>`}
       ${st.noHours ? `<p class="small c-warn" style="margin:10px 0 0">${st.noHours} installation${st.noHours > 1 ? "s" : ""} sans heures : durée non comptée.</p>` : ""}</section>
-    ${perf.length ? `<section class="card"><div class="card-head"><h2>Performance par ticket</h2><span class="small muted">Du plus long au plus court · traits = objectifs</span></div>
+    ${perf.length ? `<section class="card t-green"><div class="card-head"><h2>Performance par ticket</h2><span class="small muted">Du plus long au plus court · traits = objectifs</span></div>
       ${perf.slice(0, 25).map(perfMini).join("")}${perf.length > 25 ? `<p class="small muted" style="margin:10px 0 0">25 plus longs sur ${perf.length}.</p>` : ""}</section>` : ""}`;
   const zon = `
-    <section class="card"><div class="card-head"><h2>Installations par zone</h2><span class="small muted">${zs.length} zone${zs.length > 1 ? "s" : ""} active${zs.length > 1 ? "s" : ""}</span></div>
+    <section class="card t-aqua"><div class="card-head"><h2>Installations par zone</h2><span class="small muted">${zs.length} zone${zs.length > 1 ? "s" : ""} active${zs.length > 1 ? "s" : ""}</span></div>
       ${zs.length ? `<div class="tbl-wrap"><table><thead><tr><th>Zone</th><th class="n">OK</th><th class="n">KO</th><th class="n">Durée moy.</th><th class="n">Diff.</th><th>Évaluation</th></tr></thead><tbody>
         ${zs.map(z => `<tr><td><b class="mono">${esc(z.z.code)}</b><div class="small muted">${esc(z.z.quartiers || "")}</div></td><td class="n">${z.ok}</td><td class="n">${z.ko}</td><td class="n mono">${fmtDur(z.avg)}</td><td class="n">${z.nd}</td><td>${z.hard ? `<span class="badge b-warn">Difficile</span>` : z.avg != null ? `<span class="badge b-ok">Dans la cible</span>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted">Aucun ticket sur la période.</p>`}</section>
-    <section class="card"><div class="card-head"><h2>Sous-zones les plus difficiles</h2><span class="small muted">Classées par durée moyenne</span></div>
+    <section class="card t-orange"><div class="card-head"><h2>Sous-zones les plus difficiles</h2><span class="small muted">Classées par durée moyenne</span></div>
       ${subs.length ? `<div class="tbl-wrap"><table><thead><tr><th>Sous-zone</th><th class="n">OK</th><th class="n">Durée moy.</th><th class="n">Hors obj.</th><th class="n">KO</th><th class="n">Diff.</th></tr></thead><tbody>
         ${subs.map(s => `<tr><td><b>${esc(s.label)}</b>${s.hard ? ` <span class="badge b-warn">Difficile</span>` : ""}</td><td class="n">${s.ok}</td><td class="n mono">${fmtDur(s.avg)}</td><td class="n">${s.timed ? Math.round(s.horsPct) + "%" : "—"}</td><td class="n">${s.ko}</td><td class="n">${s.nd}</td></tr>`).join("")}
       </tbody></table></div><p class="small muted" style="margin:10px 0 0">Utile pour savoir quels tickets redemander au dispatch.</p>` : `<p class="muted">Renseignez la sous-zone à la saisie pour obtenir ce classement.</p>`}</section>`;
   const jours = `
-    <section class="card"><div class="card-head"><h2>Jour par jour</h2></div>
+    <section class="card t-violet"><div class="card-head"><h2>Jour par jour</h2></div>
       <div class="tbl-wrap"><table><thead><tr><th>Date</th><th class="n">OK</th><th class="n">KO</th><th class="n">Obj.</th><th class="n">Écart</th><th class="n">Durée moy.</th><th>État</th></tr></thead><tbody>
       ${[...days].reverse().map(r => `<tr class="day-${r.state}"><td><b>${fmtDShort(r.d)}</b><div class="small muted">${JOURS[dow(r.d)]}</div></td><td class="n">${r.ok}</td><td class="n">${r.ko}</td><td class="n">${r.obj}</td><td class="n">${r.obj ? (r.ok - r.obj > 0 ? "+" : "") + (r.ok - r.obj) : "—"}</td><td class="n mono">${fmtDur(r.avg)}</td><td class="small">${r.obj ? DAY_STATE[r.state] : esc(r.info.type)}</td></tr>`).join("")}
       </tbody></table></div></section>`;
@@ -416,10 +415,10 @@ function teamSection(f){
     return {id, ok: st.ok.length, ko: st.ko.length, avg: st.avgDur, nd: st.timed.length, last: Math.max(0, ...mine.map(t => t.updatedAt || t.createdAt || 0)), n: mine.length}; })
     .filter(r => r.n).sort((x, y) => y.ok - x.ok);
   const feed = data().filter(t => t.date >= f.a && t.date <= f.b && (!f.zone || t.zone === f.zone)).sort((x, y) => (y.updatedAt || y.createdAt || 0) - (x.updatedAt || x.createdAt || 0)).slice(0, 12);
-  return `<section class="card"><div class="card-head"><h2>Actions de l'équipe</h2><span class="small muted">${esc(periodLabel(f.a, f.b))}</span></div>
+  return `<section class="card t-rose"><div class="card-head"><h2>Actions de l'équipe</h2><span class="small muted">${esc(periodLabel(f.a, f.b))}</span></div>
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Technicien</th><th class="n">OK</th><th class="n">KO</th><th class="n">Durée moy.</th><th>Dernière action</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td><b>${esc(techName(r.id))}</b></td><td class="n">${r.ok}</td><td class="n">${r.ko}</td><td class="n mono">${fmtDur(r.avg)}</td><td class="small">${r.last ? fmtTs(r.last) : "—"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Aucune action sur la période.</p>`}</section>
-    ${feed.length ? `<section class="card"><div class="card-head"><h2>Activité récente</h2></div><div class="list">${feed.map(t => { const s = STATUTS[t.statut] || STATUTS.ATTENTE; return `<button class="row" type="button" data-act="open" data-id="${t.id}"><span class="dot ${s.c}"></span><span class="main"><span class="t1">${esc(techName(t.techId))} · <span class="mono">${esc(t.numero)}</span></span><span class="t2">${esc(szLabel(t.zone, t.sousZone))} · ${esc(s.s)} · ${fmtTs(t.updatedAt || t.createdAt)}</span></span><span class="side">${dur(t) != null ? `<span class="mono">${fmtDur(dur(t))}</span>` : ""}</span></button>`; }).join("")}</div></section>` : ""}`;
+    ${feed.length ? `<section class="card t-blue"><div class="card-head"><h2>Activité récente</h2></div><div class="list">${feed.map(t => { const s = STATUTS[t.statut] || STATUTS.ATTENTE; return `<button class="row" type="button" data-act="open" data-id="${t.id}"><span class="dot ${s.c}"></span><span class="main"><span class="t1">${esc(techName(t.techId))} · <span class="mono">${esc(t.numero)}</span></span><span class="t2">${esc(szLabel(t.zone, t.sousZone))} · ${esc(s.s)} · ${fmtTs(t.updatedAt || t.createdAt)}</span></span><span class="side">${dur(t) != null ? `<span class="mono">${fmtDur(dur(t))}</span>` : ""}</span></button>`; }).join("")}</div></section>` : ""}`;
 }
 function viewZones(){
   const zl = zones(), [a, b] = periodRange("mois"), counted = countedOk();
@@ -445,7 +444,7 @@ function viewZones(){
 }
 function viewMenu(){
   const p = S.profile || {}, reps = [...DB.reports].sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)), st = settings();
-  const theme = (() => { try { return localStorage.getItem("mct:theme") || "dark"; } catch (e) { return "dark"; } })();
+  const theme = (() => { try { return localStorage.getItem("mct:theme") || "light"; } catch (e) { return "light"; } })();
   const row = (act, color, t1, t2) => `<button class="row" type="button" ${act}><span class="dot" style="background:${color}"></span><span class="main"><span class="t1">${t1}</span><span class="t2">${t2}</span></span><span class="side" aria-hidden="true">›</span></button>`;
   return `<div class="stack">
     <section class="card" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
@@ -454,14 +453,14 @@ function viewMenu(){
       ${S.mode === "firebase" ? `<button class="btn btn-ghost btn-sm" type="button" data-act="logout">Se déconnecter</button>` : ""}
     </section>
     ${installCard()}
-    <section class="card"><div class="card-head"><h2>Organisation</h2></div><div class="list">
+    <section class="card t-violet"><div class="card-head"><h2>Organisation</h2></div><div class="list">
       ${row('data-tab="zones"', "var(--violet)", "Zones et sous-zones", `${zones().filter(z => z.actif !== false).length} zones actives`)}
       ${row('data-act="set-general"', "var(--violet)", "Objectif et calendrier", `${st.objectifJour} par jour · mois du ${st.jourDebutMois} au ${st.jourDebutMois - 1} · samedis ${+st.rythmeSamedi === 1 ? "tous travaillés" : "1 sur " + st.rythmeSamedi}`)}
       ${row('data-act="set-durees"', "var(--gold-fill)", "Objectifs de durée", `${st.objectifsDuree.length} objectif${st.objectifsDuree.length > 1 ? "s" : ""} · par type de ticket et par zone`)}
       ${row('data-act="set-types"', "var(--wait)", "Types de ticket", esc(st.types.join(", ")))}
       ${row('data-act="set-exc"', "var(--warn)", "Jours fériés et congés", `${st.exceptions.length} jour${st.exceptions.length > 1 ? "s" : ""} déclaré${st.exceptions.length > 1 ? "s" : ""}`)}
     </div>${isAdmin() ? "" : `<p class="small muted" style="margin:8px 0 0">Les réglages sont en lecture seule : seul un administrateur les modifie.</p>`}</section>
-    <section class="card"><div class="card-head"><h2>Rapport global PDF</h2></div>
+    <section class="card t-gold"><div class="card-head"><h2>Rapport global PDF</h2></div>
       <div class="filters">${periodSelect("r-per", UI.rep.per)}${zoneSelect("r-zone", UI.rep.zone)}
       ${UI.rep.per === "perso" ? `<input type="date" id="r-a" data-bind="r-a" value="${UI.rep.a || today()}" aria-label="Du"><input type="date" id="r-b" data-bind="r-b" value="${UI.rep.b || today()}" aria-label="Au">` : ""}</div>
       <div class="btn-row" style="margin-top:12px"><button class="btn btn-primary" type="button" data-act="report-make">Générer le PDF</button></div>
@@ -469,15 +468,15 @@ function viewMenu(){
       ${reps.length ? `<div class="sep" style="margin:14px 0 6px"></div><div class="list">${reps.slice(0, 20).map(r => `<button class="row" type="button" data-act="report-get" data-id="${r.id}"><span class="dot" style="background:var(--violet)"></span>
         <span class="main"><span class="t1">${esc(periodLabel(r.a, r.b))}${r.zone ? " · " + esc(r.zone) : ""}</span><span class="t2">Généré le ${new Date(r.createdAt).toLocaleDateString("fr-FR")} · ${esc(techName(r.authorId))}</span></span><span class="side"><span class="badge b-violet">PDF</span></span></button>`).join("")}</div>` : ""}
     </section>
-    <section class="card"><div class="card-head"><h2>Export des tickets</h2></div>
+    <section class="card t-blue"><div class="card-head"><h2>Export des tickets</h2></div>
       <div class="filters">${periodSelect("x-per", UI.xper, true)}</div>
       <div class="btn-row" style="margin-top:12px"><button class="btn btn-ghost" type="button" data-act="export-csv">Exporter en CSV (Excel)</button></div></section>
-    <section class="card"><div class="card-head"><h2>Apparence</h2></div>
+    <section class="card t-rose"><div class="card-head"><h2>Apparence</h2></div>
       <div class="seg" role="group" aria-label="Thème">${[["dark", "Sombre"], ["light", "Clair"], ["auto", "Automatique"]].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" aria-pressed="${theme === v}">${l}</button>`).join("")}</div></section>
-    <section class="card"><div class="card-head"><h2>Données</h2></div>
+    <section class="card t-aqua"><div class="card-head"><h2>Données</h2></div>
       <p class="small muted" style="margin:0 0 12px">${S.mode === "firebase" ? "Les tickets sont enregistrés dans Firebase et partagés avec l'équipe. Sans réseau, la saisie est gardée sur le téléphone puis envoyée au retour de la connexion." : "Firebase n'est pas configuré : les tickets restent sur ce téléphone. Suivez le guide README pour activer le partage."}</p>
       <div class="btn-row">${VIEW.demo ? `<button class="btn btn-ghost" type="button" data-act="demo-off">Quitter le mode exemple</button>` : `<button class="btn btn-ghost" type="button" data-act="demo-on">Voir avec des exemples</button>`}</div></section>
-    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 2.0</p>
+    <p class="small muted" style="text-align:center;margin:0">Compteur Ticket · KBOWD Group · version 4.0</p>
   </div>`;
 }
 
@@ -505,11 +504,11 @@ function classementBody(){
   const [a, b] = periodRange("mois"), rk = ranking();
   if (!rk.length) return `<section class="card"><div class="empty"><h3>Pas encore de données</h3><p class="muted">Le classement apparaît dès les premiers tickets du mois.</p></div></section>`;
   const top = rk.slice(0, 3), order = top.length === 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0], hts = [56, 44, 34];
-  return `<section class="card"><div class="card-head"><h2>Classement du mois</h2><span class="small muted">${esc(periodLabel(a, b))}</span></div>
+  return `<section class="card t-gold"><div class="card-head"><h2>Classement du mois</h2><span class="small muted">${esc(periodLabel(a, b))}</span></div>
       <div class="podium" style="grid-template-columns:repeat(${order.length},minmax(0,1fr))">${order.map(i => { const r = top[i]; return `<div class="pd r${i + 1}"><span class="pd-av">${esc(initials(techName(r.uid)))}</span><span class="pd-n">${esc(techName(r.uid))}</span><div class="pd-bar" style="height:${hts[i]}%;--i:${i}"><b class="num" data-count="${Math.round(r.total)}">${Math.round(r.total)}</b></div></div>`; }).join("")}</div></section>
     <section class="card"><div class="list">${rk.map((r, i) => `<${isChef() ? "button" : "div"} class="row" ${isChef() ? `type="button" data-act="note-open" data-id="${esc(r.uid)}"` : `style="cursor:default"`}><span class="rank${i < 3 ? " r" + (i + 1) : ""}">${i + 1}</span><span class="main"><span class="t1">${esc(techName(r.uid))}</span>
       <span class="t2">${r.okn} OK · ${r.cible != null ? Math.round(r.cible) + " % cible" : "pas de durées"} · ${r.real != null ? Math.round(r.real) + " % objectif" : ""}${r.app != null ? " · appréciation " + r.app + "/10" : ""}</span>
-      <span class="mb" style="margin-top:6px"><i style="width:${Math.min(100, r.total)}%;background:linear-gradient(90deg,var(--violet-2),var(--gold-fill))"></i></span></span><span class="side"><b class="num" style="font-family:var(--font-d);font-size:20px;color:var(--ink)">${Math.round(r.total)}</b></span></${isChef() ? "button" : "div"}>`).join("")}</div>
+      <span class="mb" style="margin-top:6px"><i style="width:${Math.min(100, r.total)}%;background:var(--violet-2)"></i></span></span><span class="side"><b class="num" style="font-family:var(--font-d);font-size:20px;color:var(--ink)">${Math.round(r.total)}</b></span></${isChef() ? "button" : "div"}>`).join("")}</div>
       <p class="small muted" style="margin:12px 0 0">Score = 70 % automatique (objectif tenu 50 %, durées dans la cible 30 %, taux de réussite 20 %) + 30 % appréciation du responsable${rk.some(r => r.app != null) ? "" : " (pas encore donnée : le score est alors 100 % automatique)"}.${isChef() ? " Touchez un technicien pour lui donner son appréciation." : ""}</p></section>`;
 }
 /* Accès : l'administrateur saisit les adresses Google autorisées. */
@@ -528,7 +527,7 @@ const roleOptions = (cur, withWait) => Object.entries(ROLES).filter(([k]) => wit
 function accesBody(){
   if (VIEW.demo) return `<section class="card"><p class="muted" style="margin:0">Quittez le mode exemple pour gérer les accès.</p></section>`;
   const d = accessData();
-  return `<section class="card"><div class="card-head"><h2>Autoriser des adresses</h2></div>
+  return `<section class="card t-violet"><div class="card-head"><h2>Autoriser des adresses</h2></div>
       <p class="small muted" style="margin:0 0 12px">Saisissez les adresses Google (Gmail ou autre compte Google) des personnes à autoriser. À leur première connexion, elles entrent directement avec le rôle choisi.</p>
       <div class="stack" style="gap:12px">
         <label class="field"><span>Adresses e-mail <small>(une par ligne ou séparées par une virgule)</small></span><textarea id="inv-mail" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="prenom.nom@gmail.com"></textarea></label>
@@ -536,14 +535,14 @@ function accesBody(){
         <div class="err" id="inv-err" role="alert"></div>
         <div class="btn-row"><button class="btn btn-primary" type="button" data-act="invite">Autoriser</button><button class="btn btn-ghost" type="button" data-act="share">Envoyer le lien</button></div>
       </div></section>
-    ${d.requests.length ? `<section class="card"><div class="card-head"><h2>Demandes d'accès</h2><span class="badge b-gold">${d.requests.length}</span></div>
+    ${d.requests.length ? `<section class="card t-orange"><div class="card-head"><h2>Demandes d'accès</h2><span class="badge b-gold">${d.requests.length}</span></div>
       <p class="small muted" style="margin:0 0 8px">Ces personnes se sont connectées sans être autorisées. Acceptez-les ou ignorez-les.</p>
       <div class="list">${d.requests.map(r => `<div class="row acc req"><span class="main"><span class="t1">${esc(r.u.nom || "Sans nom")}</span><span class="t2">${esc(r.u.email || "")}</span></span>
         <span class="acc-ctl"><select data-grant="${esc(r.u.uid)}" aria-label="Rôle de ${esc(r.u.nom || "")}">${roleOptions(r.inv ? r.inv.role : "technicien", false)}</select><button class="btn btn-primary btn-sm" type="button" data-act="grant" data-id="${esc(r.u.uid)}">Accepter</button></span></div>`).join("")}</div></section>` : ""}
-    ${d.invited.length ? `<section class="card"><div class="card-head"><h2>Autorisées, pas encore connectées</h2><span class="badge b-off">${d.invited.length}</span></div>
+    ${d.invited.length ? `<section class="card t-orange"><div class="card-head"><h2>Autorisées, pas encore connectées</h2><span class="badge b-off">${d.invited.length}</span></div>
       <div class="list">${d.invited.map(r => `<div class="row acc"><span class="dot" style="background:var(--warn)"></span><span class="main"><span class="t1">${esc(r.mail)}</span><span class="t2">N'a pas encore ouvert l'application</span></span>
         <span class="acc-ctl"><select data-act="inv-role" data-mail="${esc(r.mail)}" aria-label="Rôle de ${esc(r.mail)}">${roleOptions(r.inv.role, false)}</select><button class="link" type="button" data-act="revoke" data-id="" data-mail="${esc(r.mail)}" style="color:var(--ko)" aria-label="Retirer ${esc(r.mail)}">Retirer</button></span></div>`).join("")}</div></section>` : ""}
-    <section class="card"><div class="card-head"><h2>Comptes actifs</h2><span class="badge b-ok">${d.active.length}</span></div>
+    <section class="card t-green"><div class="card-head"><h2>Comptes actifs</h2><span class="badge b-ok">${d.active.length}</span></div>
       <p class="small muted" style="margin:0 0 8px">Technicien : saisit ses tickets. Chef d'équipe : modifie tous les tickets, gère les zones, donne les consignes et les notes. Administrateur : tout, plus les réglages et les accès.</p>
       <div class="list">${d.active.length ? d.active.map(r => `<div class="row acc"><span class="dot ok"></span><span class="main"><span class="t1">${esc(r.u.nom || "Sans nom")}${r.u.uid === myId() ? " (vous)" : ""}</span><span class="t2">${esc(r.u.email || "")}</span></span>
         <span class="acc-ctl"><select data-act="user-role" data-id="${esc(r.u.uid)}" aria-label="Rôle de ${esc(r.u.nom || "")}" ${r.u.uid === myId() ? "disabled" : ""}>${roleOptions(r.u.role, false)}</select>${r.u.uid === myId() ? "" : `<button class="link" type="button" data-act="revoke" data-id="${esc(r.u.uid)}" data-mail="${esc(r.mail)}" style="color:var(--ko)" aria-label="Retirer l'accès de ${esc(r.u.nom || r.mail)}">Retirer</button>`}</span></div>`).join("") : `<p class="muted" style="margin:0">Aucun compte actif.</p>`}</div></section>`;

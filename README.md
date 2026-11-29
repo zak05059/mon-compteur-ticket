@@ -1,4 +1,4 @@
-# Compteur Ticket · KBOWD Group (version 2.0)
+# Compteur Ticket · KBOWD Group (version 4.0)
 
 Application mobile (PWA) de suivi des installations FTTH. Elle s'installe sur le téléphone, fonctionne sans réseau et partage les données de l'équipe grâce à Firebase.
 
@@ -68,4 +68,6 @@ icon-*.png  maskable-512.png  apple-touch-icon.png  favicon.png  logo.jpg
 
 ## Design
 
-Salle de supervision télécom : nuit violette KBOWD, dorée comme la lumière sur la fibre. Chakra Petch (titres, chiffres), IBM Plex Sans (texte), IBM Plex Mono (numéros de ticket, durées). Les animations n'utilisent que le mouvement et l'opacité ; elles s'arrêtent si le téléphone est réglé sur « réduire les animations ».
+Interface claire et sobre : fond blanc, une seule couleur d'accent (le violet KBOWD), bordures fines, beaucoup d'air. Les autres couleurs ne servent qu'aux statuts : vert = réussi, rouge = KO, orange = attention, bleu = attente. Thème clair par défaut, sombre ou automatique dans le Menu.
+
+Polices : Plus Jakarta Sans (titres et texte), IBM Plex Mono (numéros de ticket, durées). Les animations n'utilisent que le mouvement et l'opacité ; elles s'arrêtent si le téléphone est réglé sur « réduire les animations ».
